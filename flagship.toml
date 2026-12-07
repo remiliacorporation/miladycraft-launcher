@@ -1,0 +1,46 @@
+# Flagship profile embedded in miladycraft-launcher.
+# Everything pack-specific lives here so the launcher remains generic and forkable.
+
+schema = 1
+app_name = "Miladycraft Launcher"
+brand_title = "Miladycraft"
+brand_subtitle = ""
+default_channel = "smp"
+homepage_url = "https://miladycraft.net"
+source_url = "https://github.com/remiliacorporation/miladycraft-launcher"
+# Optional Ed25519 hex public key for verifying signed channel pointers.
+channel_public_key_hex = ""
+# Approved Microsoft Entra / Azure App Client ID (aka.ms/mce-reviewappid).
+# Can also be overridden at build/run time (MILADYCRAFT_MSA_CLIENT_ID) or in Options -> Advanced.
+msa_client_id = ""
+# Optional HTTPS endpoint that can publish the approved Entra Client ID live so existing installs
+# upgrade automatically from Official Launcher handoff to direct PKCE without re-downloading.
+remote_config_url = "https://update.miladycraft.net/launcher.json"
+
+[[channels]]
+id = "smp"
+name = "SMP"
+description = "Miladycraft"
+pointer_url = "https://update.miladycraft.net/channels/smp.json"
+legacy_packwiz_url = "https://update.miladycraft.net/pack.toml"
+minecraft_version = "1.21.1"
+loader_family = "neoforge"
+loader_version = "21.1.264"
+java_major = 25
+recommended_memory_mb = 5222
+quick_play_server = "38.246.35.98:25565"
+internal = false
+
+[[channels]]
+id = "dev"
+name = "DEV"
+description = "Internal staging"
+pointer_url = "https://raw.githubusercontent.com/remiliacorporation/miladycraft/miladycraft-dev/channels/dev.json"
+legacy_packwiz_url = "https://raw.githubusercontent.com/remiliacorporation/miladycraft/miladycraft-dev/pack.toml"
+minecraft_version = "1.21.1"
+loader_family = "neoforge"
+loader_version = "21.1.264"
+java_major = 25
+recommended_memory_mb = 5222
+quick_play_server = "38.246.35.99:25565"
+internal = true

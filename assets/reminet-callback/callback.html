@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en" class="html-keycloak">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{PAGE_TITLE}}</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="{{FAVICON_DATA_URI}}">
+  <style>
+    @font-face {
+      font-family: 'Hei';
+      src: url('{{FONT_HEI_DATA_URI}}') format('truetype');
+      font-weight: normal;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: 'BIZ UDMincho';
+      src: url('{{FONT_MINCHO_DATA_URI}}') format('truetype');
+      font-weight: normal;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --color-background: #e8e8e8;
+      --color-foreground: #333333;
+      --color-border: #bbbbbb;
+      --color-title-bar: #d8d8d8;
+      --color-accent: #5d87c7;
+      --color-accent-hover: #6b93cf;
+      --color-accent-active: #4d77b7;
+      --color-accent-light: #8aabda;
+      --color-accent-dark: #395889;
+      --color-muted: #888888;
+      --color-error: #e74c3c;
+
+      --font-family: 'Hei', sans-serif;
+      --font-size-xs: 10px;
+      --font-size-sm: 12px;
+      --font-size-md: 13px;
+      --font-size-lg: 14px;
+      --font-size-xl: 16px;
+
+      --spacing-xs: 4px;
+      --spacing-sm: 8px;
+      --spacing-md: 16px;
+      --spacing-lg: 24px;
+      --spacing-xl: 32px;
+
+      --border-radius: 4px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html.html-keycloak,
+    body.body-keycloak {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-family);
+      font-size: var(--font-size-md);
+      color: var(--color-foreground);
+      min-height: 100%;
+    }
+
+    /* Halftone clouds background — mirrors RemiNET SSO HalftoneBackground */
+    .halftone-container {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background-color: #000;
+      background-image: url('{{BG_DATA_URI}}');
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+    }
+
+    .halftone-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      opacity: 0;
+      transition: opacity 0.6s ease-out;
+    }
+
+    .halftone-canvas.visible {
+      opacity: 1;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .halftone-canvas {
+        display: none;
+      }
+    }
+
+    /* Main container */
+    .app-container {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .content-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      padding-top: 2rem;
+    }
+
+    #kc-content-wrapper {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      width: 100%;
+    }
+
+    /* Alerts above card — mirrors Template.jsx + ui/alert.jsx */
+    .kc-alerts {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      max-width: 600px;
+      padding: 0 1rem;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .kc-alerts:empty {
+      display: none;
+    }
+
+    .alert {
+      display: flex;
+      padding: var(--spacing-sm);
+      border-radius: var(--border-radius);
+      margin-bottom: var(--spacing-md);
+      align-items: center;
+    }
+
+    .auth-message {
+      z-index: 9;
+      max-width: 400px;
+      width: 100%;
+      margin-bottom: var(--spacing-md);
+    }
+
+    .alert-icon {
+      flex-shrink: 0;
+      margin-right: var(--spacing-sm);
+      display: flex;
+      align-items: center;
+    }
+
+    .alert-content {
+      flex: 1;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
+    .alert-error {
+      background-color: #fdecea;
+      color: #a51d0e;
+      border: 1px solid #f9bdb6;
+    }
+
+    .alert-success {
+      background-color: #e5f9ed;
+      color: #0d8038;
+      border: 1px solid #b5e6ca;
+    }
+
+    /* Authentication card container & PictoChat window */
+    .auth-card-container {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: var(--spacing-md);
+      margin-bottom: var(--spacing-lg);
+      position: relative;
+    }
+
+    .auth-card {
+      border-radius: 8px;
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      box-shadow:
+        rgba(174, 174, 192, 0.3) 8px 8px 16px,
+        rgba(70, 70, 80, 0.2) -8px -8px 16px,
+        rgba(255, 255, 255, 0.1) 1px 1px 3px inset,
+        rgba(0, 0, 0, 0.05) -1px -1px 3px inset,
+        rgba(0, 0, 0, 0.2) 2px 35px 20px,
+        rgba(0, 0, 0, 0.3) 0px 6px 6px;
+      padding-bottom: 2em;
+      max-width: calc(100vw - 2rem);
+      transition: width 0.3s ease, min-height 0.3s ease;
+    }
+
+    .auth-card.login {
+      width: 390px;
+      min-height: 210px;
+    }
+
+    .auth-card-bg {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      opacity: 0.8;
+      pointer-events: none;
+      background-color: rgba(255, 255, 255, 0.4);
+      background-image:
+        url("data:image/svg+xml,%3Csvg width='51' height='51' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23000000' fill-opacity='0.7'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E"),
+        linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 100%);
+      mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);
+      -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);
+    }
+
+    /* PictoChat title bar */
+    .pictochat-title-bar {
+      position: relative;
+      z-index: 10;
+      background: linear-gradient(0deg, #b1AFAF 0%, #F0f0f0 100%);
+      height: 35px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 var(--spacing-sm);
+      border-bottom: 2px solid #979797;
+    }
+
+    .pictochat-title {
+      font-size: 1.3rem;
+      text-shadow: 0px 1px 1px rgba(0, 0, 0, 0.2);
+      color: var(--color-foreground);
+    }
+
+    .pictochat-title .cn {
+      color: #1E2783;
+    }
+
+    /* Card interior */
+    .auth-card-content {
+      padding: 1.8rem;
+      padding-bottom: 1em;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      z-index: 10;
+      overflow-y: hidden;
+      background-color: var(--color-background);
+      margin: 0.8em;
+    }
+
+    .form-header {
+      display: flex;
+      align-items: center;
+      margin-bottom: var(--spacing-md);
+    }
+
+    .form-title {
+      font-family: 'BIZ UDMincho', serif;
+      font-size: 30px;
+      letter-spacing: -0.05em;
+      text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+      margin: 0;
+      margin-right: 0.1em;
+      text-transform: uppercase;
+      line-height: 1.15;
+    }
+
+    .instruction {
+      margin: 0;
+      text-wrap: wrap;
+      max-width: 33em;
+      line-height: 1.45;
+      color: var(--color-foreground);
+    }
+
+    .form-submit {
+      margin-top: var(--spacing-md);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Winamp glossy buttons — exact buttons.css */
+    .btn {
+      background: rgba(0, 0, 0, 0.1);
+      color: rgba(0, 0, 0, 0.8);
+      font-size: 22px;
+      border: medium;
+      box-shadow: none;
+      border-radius: 6px;
+      line-height: 1;
+      transition: background 0.08s, color 0.08s, transform 0.2s, box-shadow 0.2s;
+      text-shadow: none;
+      transform: none;
+      position: relative;
+      overflow: hidden;
+      font-family: 'BIZ UDMincho', serif;
+      padding-bottom: 2px;
+      cursor: pointer;
+    }
+
+    .btn-lg {
+      height: 40px;
+      padding: 0 20px 2px;
+      font-size: 20px;
+    }
+
+    .btn-block {
+      width: 100%;
+      display: block;
+    }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #3B49C7 0, #273083 50%, #21296C);
+      box-shadow: inset 1px 1px 2px rgba(255, 255, 255, 0.6), 0 1px 3px rgba(0, 0, 0, 0.3);
+      text-shadow: 0 1px 1px rgba(0, 60, 136, 0.4);
+      color: white;
+      border: 1px solid rgba(0, 100, 180, 0.4);
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(180deg, #6471e6 0, #353f9c 50%, #2b3484);
+      box-shadow: inset 1px 1px 2px rgba(255, 255, 255, 0.6), 0 1px 3px rgba(0, 0, 0, 0.3);
+      color: white;
+    }
+
+    .btn-primary:active {
+      background-color: var(--color-accent-active);
+      transform: translateY(1px);
+    }
+
+    .btn-secondary {
+      background: linear-gradient(180deg, #F0F0F0 0, #C9C9C9 50%, #7C7A7A);
+      box-shadow: inset 1px 1px 2px rgba(255, 255, 255, 0.6), 0 1px 3px rgba(0, 0, 0, 0.3);
+      text-shadow: 0 1px 1px rgba(255, 255, 255, 0.4);
+      color: #3a4a4d;
+      border: 1px solid rgba(80, 80, 80, 0.4);
+    }
+
+    .btn-secondary:hover {
+      background: linear-gradient(180deg, #F0F0F0 0, #d4d3d3 50%, #959393);
+      box-shadow: inset 1px 1px 2px rgba(255, 255, 255, 0.6), 0 1px 3px rgba(0, 0, 0, 0.3);
+      color: #3a4a4d;
+    }
+
+    .btn-secondary:active {
+      background-color: #a0a0a0;
+      transform: translateY(1px);
+    }
+
+    @keyframes chromewinamp-shine {
+      0% { left: -50%; opacity: 0.3; }
+      30% { opacity: 0.6; }
+      70% { opacity: 0.8; }
+      100% { left: 150%; opacity: 0.3; }
+    }
+
+    .shine {
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
+      transform: skewX(-25deg);
+      animation: 2.5s infinite chromewinamp-shine;
+      pointer-events: none;
+      width: 30%;
+      height: 100%;
+      position: absolute;
+      top: 0;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .shine {
+        animation: none;
+        display: none;
+      }
+    }
+
+    /* Quiet follow-up hint */
+    .info-section {
+      margin-top: var(--spacing-md);
+      text-align: center;
+    }
+
+    .info-text {
+      font-size: var(--font-size-sm);
+      color: var(--color-muted);
+    }
+
+    /* PictoChat status bar */
+    .pictochat-status-bar {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 var(--spacing-sm);
+      border-bottom: 2px solid #979797;
+      z-index: 10;
+      background: linear-gradient(0deg, #b1AFAF 0%, #F0f0f0 100%);
+      letter-spacing: 0.07em;
+    }
+
+    .status-room {
+      font-size: 9px;
+      color: #444;
+    }
+
+    .status-bullet {
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      margin-right: 5px;
+      margin-bottom: 0.5px;
+      background-color: black;
+      border-radius: 1px;
+      opacity: 0.5;
+    }
+
+    @media (max-width: 480px) {
+      .content-container { padding-top: 1rem; }
+      .auth-card-content { padding: 1.2rem; margin: 0.5em; }
+      .form-title { font-size: 24px; }
+      .auth-card-container { padding: var(--spacing-sm); }
+      .auth-message { max-width: 100%; }
+    }
+  </style>
+</head>
+<body class="body-keycloak">
+  <div class="app-container">
+    <div class="halftone-container">
+      <canvas class="halftone-canvas" id="halftone-canvas"></canvas>
+    </div>
+
+    <div class="content-container" id="kc-content">
+      <div id="kc-content-wrapper">
+        <div class="kc-alerts">{{ALERT_HTML}}</div>
+
+        <div class="auth-card-container">
+          <div class="auth-card login">
+            <div class="auth-card-bg"></div>
+
+            <div class="pictochat-title-bar">
+              <div class="pictochat-title"><span class="cn">&#x857E;&#x7C73;&#x8389;&#x4E9A;</span> RemiliaNET</div>
+            </div>
+
+            <main class="auth-card-content" role="main">
+              <div class="form-header">
+                <span class="form-title" id="form-title" data-text="{{HEADING}}">{{HEADING}}</span>
+              </div>
+
+              <p class="instruction">{{MESSAGE}}</p>
+
+              <div id="kc-info" class="info-section">
+                <div id="kc-info-wrapper" class="info-text">{{HINT}}</div>
+              </div>
+            </main>
+
+            <div class="pictochat-status-bar">
+              <div class="status-room"><span class="status-bullet"></span>MILADYCRAFT</div>
+              <div class="status-room" id="status-clock"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // Status bar clock — exact Template.jsx formatDate()
+      function formatDate() {
+        var d = new Date();
+        var months = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+        var day = String(d.getDate()).padStart(2, "0");
+        var month = months[d.getMonth()];
+        var year = String(d.getFullYear()).slice(-2);
+        var h = d.getHours();
+        var m = String(d.getMinutes()).padStart(2, "0");
+        var ap = h >= 12 ? "PM" : "AM";
+        h = h % 12 || 12;
+        var tz = "";
+        try {
+          var match = d.toLocaleTimeString(undefined, { timeZoneName: "short" }).match(/\b([A-Z]{2,5})\b$/);
+          tz = match ? match[1] : "";
+        } catch (e) {}
+        return day + " " + month + " " + year + " " + h + ":" + m + ap + (tz ? " " + tz : "");
+      }
+      var clockEl = document.getElementById("status-clock");
+      if (clockEl) clockEl.textContent = formatDate();
+
+      var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      // Typed header entrance — exact animationUtils.jsx useTypingEffect (30ms/char)
+      var titleEl = document.getElementById("form-title");
+      if (titleEl && !reducedMotion) {
+        var full = titleEl.getAttribute("data-text") || titleEl.textContent || "";
+        titleEl.textContent = "";
+        var i = 0;
+        var timer = setInterval(function () {
+          if (i <= full.length) {
+            titleEl.textContent = full.substring(0, i++);
+          } else {
+            clearInterval(timer);
+          }
+        }, 30);
+      }
+
+      // Halftone WebGL sky — exact HalftoneShader from RemiNET SSO halftone-background.jsx
+      if (reducedMotion) return;
+      var canvas = document.getElementById("halftone-canvas");
+      if (!canvas) return;
+      var gl = canvas.getContext("webgl", { alpha: true, antialias: true, powerPreference: "high-performance" });
+      if (!gl) return;
+
+      var vsSrc = [
+        "attribute vec2 aPos;",
+        "varying vec2 vUv;",
+        "void main() {",
+        "  vUv = aPos * 0.5 + 0.5;",
+        "  gl_Position = vec4(aPos, 0.0, 1.0);",
+        "}"
+      ].join("\n");
+
+      var fsSrc = [
+        "precision highp float;",
+        "uniform sampler2D tDiffuse;",
+        "uniform float width;",
+        "uniform float height;",
+        "uniform float textureAspect;",
+        "varying vec2 vUv;",
+        "float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }",
+        "float noise(vec2 p) {",
+        "  vec2 ip = floor(p); vec2 u = fract(p); u = u * u * (3.0 - 2.0 * u);",
+        "  float a = rand(ip); float b = rand(ip + vec2(1.0, 0.0));",
+        "  float c = rand(ip + vec2(0.0, 1.0)); float d = rand(ip + vec2(1.0, 1.0));",
+        "  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 0.5 + 0.5;",
+        "}",
+        "vec2 rotateCoord(vec2 c, float a) {",
+        "  float s = sin(a), k = cos(a); return vec2(c.x * k - c.y * s, c.x * s + c.y * k);",
+        "}",
+        "float getDotPattern(vec2 coord, float angle, float spacing, float intensity) {",
+        "  vec2 deformed = coord + vec2(noise(coord * 2.0)) * 0.07;",
+        "  vec2 grid = mod(rotateCoord(deformed, angle) * spacing * 1.8, 2.0) - 1.0;",
+        "  return step(length(grid), 0.5 * (1.0 + intensity));",
+        "}",
+        "vec2 coverFit(vec2 uv, float texAspect, float vpAspect) {",
+        "  vec2 r = uv;",
+        "  if (vpAspect > texAspect) r.y = (uv.y - 0.5) * (texAspect / vpAspect) + 0.5;",
+        "  else r.x = (uv.x - 0.5) * (vpAspect / texAspect) + 0.5;",
+        "  return r;",
+        "}",
+        "void main() {",
+        "  vec2 sampleUv = coverFit(vUv, textureAspect, width / height);",
+        "  vec4 mask = texture2D(tDiffuse, sampleUv);",
+        "  float grey = dot(mask.rgb, vec3(0.299, 0.587, 0.114));",
+        "  vec2 displaceOffset = vec2(grey * 0.01 * 1.6);",
+        "  vec3 col = texture2D(tDiffuse, sampleUv + displaceOffset).rgb;",
+        "  float luma = dot(col, vec3(0.299, 0.587, 0.114));",
+        "  col = mix(vec3(luma), col, 0.65);",
+        "  col = (col - 0.5) * 2.0 + 0.5;",
+        "  col = col * 1.5;",
+        "  vec2 coord = (vUv + displaceOffset) * vec2(width, height);",
+        "  float spacing = 50.0 / 1.1;",
+        "  float rDot = getDotPattern(coord, 0.2617993878, spacing, col.r);",
+        "  float gDot = getDotPattern(coord, 0.6108652382, spacing, col.g);",
+        "  float bDot = getDotPattern(coord, 1.0471975512, spacing, col.b);",
+        "  gl_FragColor = vec4(rDot, gDot, bDot, 1.0);",
+        "}"
+      ].join("\n");
+
+      function compile(type, src) {
+        var sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null;
+      }
+
+      var vs = compile(gl.VERTEX_SHADER, vsSrc);
+      var fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+      if (!vs || !fs) return;
+      var prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+      gl.useProgram(prog);
+
+      var buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+      var loc = gl.getAttribLocation(prog, "aPos");
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+      var uWidth = gl.getUniformLocation(prog, "width");
+      var uHeight = gl.getUniformLocation(prog, "height");
+      var uAspect = gl.getUniformLocation(prog, "textureAspect");
+
+      var img = new Image();
+      img.onload = function () {
+        var tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+
+        var texAspect = (img.naturalWidth || 800) / (img.naturalHeight || 480);
+
+        function render() {
+          var dpr = Math.min(window.devicePixelRatio || 1, 2);
+          var w = canvas.clientWidth || window.innerWidth;
+          var h = canvas.clientHeight || window.innerHeight;
+          canvas.width = Math.max(1, Math.round(w * dpr));
+          canvas.height = Math.max(1, Math.round(h * dpr));
+          gl.viewport(0, 0, canvas.width, canvas.height);
+          // Match Three.js default perspective camera (fov=75, z=5) world-unit viewport
+          var vpH = 7.673269879789604;
+          var vpW = vpH * (w / Math.max(1, h));
+          gl.uniform1f(uWidth, vpW);
+          gl.uniform1f(uHeight, vpH);
+          gl.uniform1f(uAspect, texAspect);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+
+        render();
+        requestAnimationFrame(function () { canvas.classList.add("visible"); });
+        window.addEventListener("resize", render);
+      };
+      img.src = "{{BG_DATA_URI}}";
+    })();
+  </script>
+</body>
+</html>

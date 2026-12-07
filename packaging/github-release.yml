@@ -1,0 +1,219 @@
+# Release workflow template for remiliacorporation/miladycraft-launcher.
+#
+# Copy to `.github/workflows/release.yml` when ready to cut tagged releases so
+# every platform binary is reproducibly built from source with provenance and
+# SHA256SUMS.txt.
+name: Release Miladycraft Launcher
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rustflags: "-C target-cpu=x86-64-v2 -C target-feature=+crt-static"
+            ext: ".exe"
+          - platform: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu.2.28
+            rustflags: "-C target-cpu=x86-64-v2"
+            use_zigbuild: true
+            ext: ""
+          - platform: linux-arm64
+            os: ubuntu-24.04
+            target: aarch64-unknown-linux-gnu.2.28
+            rustflags: ""
+            use_zigbuild: true
+            ext: ""
+          - platform: macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            rustflags: ""
+            ext: ""
+          - platform: macos-x86_64
+            os: macos-15
+            target: x86_64-apple-darwin
+            rustflags: ""
+            ext: ""
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target == 'x86_64-unknown-linux-gnu.2.28' && 'x86_64-unknown-linux-gnu' || (matrix.target == 'aarch64-unknown-linux-gnu.2.28' && 'aarch64-unknown-linux-gnu' || matrix.target) }}
+
+      - name: Install zig & cargo-zigbuild (Linux glibc 2.28 targets)
+        if: matrix.use_zigbuild
+        run: |
+          python3 -m pip install --user --break-system-packages ziglang
+          ZIG_DIR="$(python3 -c 'import os, ziglang; print(os.path.dirname(ziglang.__file__))')"
+          echo "${ZIG_DIR}" >> "$GITHUB_PATH"
+          "${ZIG_DIR}/zig" version
+          cargo install cargo-zigbuild --locked
+
+      - name: Build release binaries
+        shell: bash
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+          MILADYCRAFT_MSA_CLIENT_ID: ${{ secrets.MILADYCRAFT_MSA_CLIENT_ID }}
+        run: |
+          if [ "${{ matrix.use_zigbuild }}" = "true" ]; then
+            cargo zigbuild --release --target "${{ matrix.target }}" -p miladycraft-launcher -p smoothstone-pack
+          else
+            cargo build --release --target "${{ matrix.target }}" -p miladycraft-launcher -p smoothstone-pack
+          fi
+
+      - name: Package platform archive
+        shell: bash
+        env:
+          APPLE_CODESIGN_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
+          APPLE_DEVELOPER_CERT_P12: ${{ secrets.APPLE_DEVELOPER_CERT_P12 }}
+          APPLE_DEVELOPER_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_CERT_PASSWORD }}
+          APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ART_DIR="${{ matrix.target }}"
+          ART_DIR="${ART_DIR%.2.28}"
+          REL_BIN="target/${ART_DIR}/release"
+          mkdir -p dist
+          cp "${REL_BIN}/smoothstone-pack${{ matrix.ext }}" "dist/smoothstone-pack-${{ matrix.platform }}${{ matrix.ext }}"
+
+          if [[ "${{ matrix.platform }}" == linux-* ]]; then
+            for b in miladycraft-launcher miladycraft-cli smoothstone-pack; do
+              needed="$(readelf -d "${REL_BIN}/${b}" | grep 'NEEDED' || true)"
+              echo "ELF NEEDED (${b}):"
+              printf '%s\n' "${needed}"
+              if printf '%s\n' "${needed}" | grep -iE 'libQt|libgtk|libgdk|libwebkit|libssl|libcrypto|libfreetype' >/dev/null 2>&1; then
+                echo "error: forbidden dynamic dependency in ${b}" >&2
+                exit 70
+              fi
+            done
+          fi
+
+          if [[ "${{ matrix.platform }}" == macos-* ]]; then
+            # Optional Developer ID certificate import when Apple signing secrets are configured.
+            if [[ -n "${APPLE_DEVELOPER_CERT_P12:-}" && -n "${APPLE_CODESIGN_IDENTITY:-}" ]]; then
+              KEYCHAIN_PATH="${RUNNER_TEMP}/build.keychain-db"
+              security create-keychain -p "ci-temp" "${KEYCHAIN_PATH}"
+              security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+              security unlock-keychain -p "ci-temp" "${KEYCHAIN_PATH}"
+              echo "${APPLE_DEVELOPER_CERT_P12}" | base64 --decode > "${RUNNER_TEMP}/cert.p12"
+              security import "${RUNNER_TEMP}/cert.p12" -P "${APPLE_DEVELOPER_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+              security list-keychain -d user -s "${KEYCHAIN_PATH}"
+            fi
+            VER="${GITHUB_REF_NAME#v}"
+            [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.0"
+            STAGE="dist/macos-stage"
+            mkdir -p "${STAGE}"
+            bash ./scripts/package-macos-app.sh "${REL_BIN}" "${STAGE}/Miladycraft Launcher.app" "${VER}"
+            if [[ -n "${APPLE_CODESIGN_IDENTITY:-}" && -n "${APPLE_NOTARY_APPLE_ID:-}" && -n "${APPLE_NOTARY_TEAM_ID:-}" && -n "${APPLE_NOTARY_PASSWORD:-}" ]]; then
+              ditto -c -k --keepParent "${STAGE}/Miladycraft Launcher.app" "${RUNNER_TEMP}/notarize.zip"
+              xcrun notarytool submit "${RUNNER_TEMP}/notarize.zip" \
+                --apple-id "${APPLE_NOTARY_APPLE_ID}" \
+                --team-id "${APPLE_NOTARY_TEAM_ID}" \
+                --password "${APPLE_NOTARY_PASSWORD}" \
+                --wait
+              xcrun stapler staple "${STAGE}/Miladycraft Launcher.app"
+            fi
+            tar -C "${STAGE}" -czf "dist/miladycraft-launcher-${{ matrix.platform }}.tar.gz" "Miladycraft Launcher.app"
+          else
+            STAGE="dist/miladycraft-launcher-${{ matrix.platform }}"
+            mkdir -p "${STAGE}"
+            cp "${REL_BIN}/miladycraft-launcher${{ matrix.ext }}" "${STAGE}/"
+            cp "${REL_BIN}/miladycraft-cli${{ matrix.ext }}" "${STAGE}/"
+            cp "${REL_BIN}/smoothstone-pack${{ matrix.ext }}" "${STAGE}/"
+            cp assets/miladycraft-icon.png "${STAGE}/"
+            cp LICENSE LICENSE-SSL LICENSE-VPL README.md "${STAGE}/"
+            if [[ "${{ matrix.platform }}" == windows-* ]]; then
+              7z a "dist/miladycraft-launcher-${{ matrix.platform }}.zip" "./${STAGE}"
+            else
+              tar -C dist -czf "dist/miladycraft-launcher-${{ matrix.platform }}.tar.gz" "miladycraft-launcher-${{ matrix.platform }}"
+            fi
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/smoothstone-pack-*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Build smoothstone-bootstrap.jar, miladycraft.zip & stage install.sh
+        run: |
+          set -euo pipefail
+          bash ./tools/smoothstone-bootstrap/build.sh artifacts/smoothstone-bootstrap.jar
+          chmod +x artifacts/smoothstone-pack-linux-x86_64
+          ./artifacts/smoothstone-pack-linux-x86_64 export-bootstrap-zip \
+            --flagship flagship.toml \
+            --channel smp \
+            --bootstrap-jar artifacts/smoothstone-bootstrap.jar \
+            --icon assets/miladycraft-icon.png \
+            --output artifacts/miladycraft.zip
+          cp scripts/install.sh artifacts/install.sh
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd artifacts
+          sha256sum *.zip *.tar.gz *.jar *.sh smoothstone-pack-* | LC_ALL=C sort > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "artifacts/*"
+
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          body: |
+            ## Install Miladycraft Launcher
+
+            - **Windows (`x86_64`):** Download `miladycraft-launcher-windows-x86_64.zip`, extract, and run `miladycraft-launcher.exe`.
+            - **macOS (Apple Silicon & Intel) and Linux (`x86_64` & `arm64`) — zero-prompt installer:**
+              ```sh
+              curl -fsSL https://raw.githubusercontent.com/remiliacorporation/miladycraft-launcher/master/scripts/install.sh | sh
+              ```
+              On macOS, this installs `Miladycraft Launcher.app` into `/Applications` (or `~/Applications`) with zero Gatekeeper quarantine prompts and automatically picks native `arm64` even under Rosetta.
+
+            ## Using Prism Launcher, MultiMC, or ATLauncher?
+
+            Download **`miladycraft.zip`** from the assets below and import it directly into Prism Launcher, MultiMC, or ATLauncher.
+            - Contains zero bundled mods (~21 KB) — just `smoothstone-bootstrap.jar` and instance metadata.
+            - Automatically syncs all mods, configs, keybinds, and Minecraft/NeoForge updates on launch from [`remiliacorporation/miladycraft`](https://github.com/remiliacorporation/miladycraft) (`https://update.miladycraft.net/channels/smp.json`).
+            - Never needs to be re-downloaded when the modpack updates (only when the bootstrapper itself updates).
+
+            Verify any download against `SHA256SUMS.txt`.

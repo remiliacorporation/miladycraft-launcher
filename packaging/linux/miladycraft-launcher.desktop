@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Miladycraft Launcher
+Comment=Native Minecraft launcher and Miladycraft modpack updater
+Exec=miladycraft-launcher
+Icon=miladycraft-launcher
+Categories=Game;
+Terminal=false
+StartupWMClass=miladycraft-launcher

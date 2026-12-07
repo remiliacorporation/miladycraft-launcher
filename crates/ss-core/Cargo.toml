@@ -1,0 +1,44 @@
+[package]
+name = "ss-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+chrono.workspace = true
+directories.workspace = true
+flate2.workspace = true
+percent-encoding.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ss-auth.workspace = true
+ss-java.workspace = true
+ss-launch.workspace = true
+ss-loaders.workspace = true
+ss-meta.workspace = true
+ss-net.workspace = true
+ss-pack.workspace = true
+ss-patch.workspace = true
+ss-store.workspace = true
+ss-types.workspace = true
+ss-vault.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

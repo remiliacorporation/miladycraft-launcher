@@ -1,0 +1,48 @@
+[package]
+name = "miladycraft-launcher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "miladycraft-launcher"
+path = "src/main.rs"
+required-features = ["gui"]
+
+[[bin]]
+name = "miladycraft-cli"
+path = "src/cli_main.rs"
+
+[features]
+default = ["gui"]
+gui = ["dep:chrono", "dep:futures-util", "dep:iced", "dep:image", "dep:rfd", "dep:sysinfo"]
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono = { workspace = true, optional = true }
+clap.workspace = true
+futures-util = { workspace = true, optional = true }
+iced = { workspace = true, optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+open.workspace = true
+rfd = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+ss-auth.workspace = true
+ss-core.workspace = true
+ss-java.workspace = true
+ss-launch.workspace = true
+ss-loaders.workspace = true
+ss-pack.workspace = true
+ss-types.workspace = true
+sysinfo = { workspace = true, optional = true }
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[build-dependencies]
+winresource = "0.1"

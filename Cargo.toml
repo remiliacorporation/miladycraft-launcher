@@ -1,0 +1,104 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/ss-types",
+    "crates/ss-store",
+    "crates/ss-net",
+    "crates/ss-patch",
+    "crates/ss-pack",
+    "crates/ss-vault",
+    "crates/ss-auth",
+    "crates/ss-java",
+    "crates/ss-meta",
+    "crates/ss-loaders",
+    "crates/ss-launch",
+    "crates/ss-core",
+    "bins/smoothstone-pack",
+    "bins/miladycraft-launcher",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "AGPL-3.0-only"
+repository = "https://github.com/remiliacorporation/miladycraft-launcher"
+
+[workspace.dependencies]
+ss-types = { path = "crates/ss-types" }
+ss-store = { path = "crates/ss-store" }
+ss-net = { path = "crates/ss-net" }
+ss-patch = { path = "crates/ss-patch" }
+ss-pack = { path = "crates/ss-pack" }
+ss-vault = { path = "crates/ss-vault" }
+ss-auth = { path = "crates/ss-auth" }
+ss-java = { path = "crates/ss-java" }
+ss-meta = { path = "crates/ss-meta" }
+ss-loaders = { path = "crates/ss-loaders" }
+ss-launch = { path = "crates/ss-launch" }
+ss-core = { path = "crates/ss-core" }
+
+anyhow = "1.0"
+base64 = "0.22"
+chacha20poly1305 = "0.10"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+directories = "6.0"
+ed25519-dalek = { version = "2.1", features = ["rand_core"] }
+flate2 = "1.1"
+fs2 = "0.4"
+futures-util = "0.3"
+hex = "0.4"
+iced = { version = "=0.14.0", default-features = false, features = ["tiny-skia", "x11", "wayland", "tokio", "image-without-codecs", "fira-sans", "basic-shaping", "crisp"] }
+open = "5.3"
+percent-encoding = "2.3"
+quick-xml = "0.37"
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["http2", "json", "gzip", "stream", "rustls-tls-webpki-roots", "rustls-tls-native-roots"] }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+roxmltree = "0.20"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha1 = "0.10"
+sha2 = "0.10"
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+tar = "0.4"
+tempfile = "3.20"
+thiserror = "2.0"
+tokio = { version = "1.45", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "process", "fs"] }
+toml = "0.8"
+toml_edit = "0.22"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2.5"
+uuid = { version = "1.18", features = ["v4"] }
+walkdir = "2.5"
+wiremock = "0.6"
+zip = { version = "4.6", default-features = false, features = ["deflate"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+doc_markdown = "allow"
+too_many_lines = "allow"
+struct_excessive_bools = "allow"
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+assigning_clones = "allow"
+similar_names = "allow"
+too_many_arguments = "allow"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

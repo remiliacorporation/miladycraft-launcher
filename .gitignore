@@ -1,0 +1,7 @@
+/target/
+/dist/
+/tools/smoothstone-bootstrap/dist/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

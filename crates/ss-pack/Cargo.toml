@@ -1,0 +1,34 @@
+[package]
+name = "ss-pack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+ed25519-dalek.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ss-net.workspace = true
+ss-patch.workspace = true
+ss-store.workspace = true
+ss-types.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+toml.workspace = true
+url.workspace = true
+walkdir.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

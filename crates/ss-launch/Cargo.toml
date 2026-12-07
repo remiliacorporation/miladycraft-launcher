@@ -1,0 +1,23 @@
+[package]
+name = "ss-launch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+quick-xml.workspace = true
+serde.workspace = true
+ss-meta.workspace = true
+ss-store.workspace = true
+ss-types.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
