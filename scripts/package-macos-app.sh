@@ -29,8 +29,14 @@ chmod 0755 \
   "${APP_DIR}/Contents/MacOS/miladycraft-cli" \
   "${APP_DIR}/Contents/MacOS/smoothstone-pack"
 
-sed "s|<string>0\.1\.0</string>|<string>${VERSION}</string>|" \
-  "${REPO_DIR}/packaging/macos/Info.plist" > "${APP_DIR}/Contents/Info.plist"
+cp "${REPO_DIR}/packaging/macos/Info.plist" "${APP_DIR}/Contents/Info.plist"
+if [[ -x /usr/libexec/PlistBuddy ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "${APP_DIR}/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION}" "${APP_DIR}/Contents/Info.plist"
+else
+  sed "s|<string>0\.1\.0</string>|<string>${VERSION}</string>|" \
+    "${REPO_DIR}/packaging/macos/Info.plist" > "${APP_DIR}/Contents/Info.plist"
+fi
 
 ICON_ICNS="${REPO_DIR}/assets/miladycraft-icon.icns"
 ICON_SRC="${REPO_DIR}/assets/miladycraft-icon.png"
@@ -58,14 +64,27 @@ elif [[ -f "${ICON_SRC}" ]] && command -v sips >/dev/null 2>&1 && command -v ico
 fi
 
 if command -v codesign >/dev/null 2>&1; then
+  sign_target() {
+    local target="$1"
+    if [[ -n "${APPLE_CODESIGN_IDENTITY:-}" ]]; then
+      codesign --force --options runtime --timestamp \
+        --sign "${APPLE_CODESIGN_IDENTITY}" "${target}"
+    else
+      codesign --force --sign - "${target}"
+    fi
+  }
+
   if [[ -n "${APPLE_CODESIGN_IDENTITY:-}" ]]; then
-    echo "==> Signing ${APP_DIR} with Developer ID: ${APPLE_CODESIGN_IDENTITY}"
-    codesign --force --deep --options runtime --timestamp \
-      --sign "${APPLE_CODESIGN_IDENTITY}" "${APP_DIR}"
+    echo "==> Signing ${APP_DIR} inside-out with Developer ID: ${APPLE_CODESIGN_IDENTITY}"
   else
-    echo "==> Ad-hoc signing ${APP_DIR} (Apple Silicon + Intel local execution)"
-    codesign --force --deep --sign - "${APP_DIR}"
+    echo "==> Ad-hoc signing ${APP_DIR} inside-out (Apple Silicon + Intel local execution)"
   fi
+
+  # Sign nested executables first, then the outer .app bundle (Apple's recommended flow).
+  sign_target "${APP_DIR}/Contents/MacOS/miladycraft-cli"
+  sign_target "${APP_DIR}/Contents/MacOS/smoothstone-pack"
+  sign_target "${APP_DIR}/Contents/MacOS/miladycraft-launcher"
+  sign_target "${APP_DIR}"
   codesign --verify --deep --strict "${APP_DIR}"
 fi
 

@@ -6,16 +6,23 @@ A lightweight native launcher (`miladycraft-launcher`), headless CLI (`miladycra
 
 ### Windows (`x86_64`)
 
-Download `miladycraft-launcher-windows-x86_64.zip` from the [latest release](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest), extract it, and run `miladycraft-launcher.exe`.
+Download [`miladycraft-launcher-windows-x86_64.zip`](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest/download/miladycraft-launcher-windows-x86_64.zip), extract it, and run `miladycraft-launcher.exe`.
 
-### macOS (Apple Silicon & Intel) and Linux (`x86_64` & `arm64`)
+### macOS (Apple Silicon & Intel)
+
+Download [`Miladycraft-Launcher-macOS.dmg`](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest/download/Miladycraft-Launcher-macOS.dmg), open it, and drag **Miladycraft Launcher** into **Applications** (works natively on both Apple Silicon and Intel Macs running macOS 12+).
+
+Because releases are not signed with a paid Apple Developer ID, macOS Gatekeeper will block the first launch: click **Done**, then open **System Settings → Privacy & Security → Open Anyway** (or right-click → **Open** on macOS 14 and earlier). No Terminal is required.
+
+### Linux (`x86_64` & `arm64`)
+
+Download the distro-universal AppImage ([`Miladycraft-Launcher-Linux-x86_64.AppImage`](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest/download/Miladycraft-Launcher-Linux-x86_64.AppImage) for standard PCs & Steam Deck, or [`Miladycraft-Launcher-Linux-arm64.AppImage`](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest/download/Miladycraft-Launcher-Linux-arm64.AppImage) for ARM64), allow executing it as a program in your file manager (or `chmod +x`), and launch it directly — works across Ubuntu, Debian, Fedora, Arch, Mint, SteamOS, and other glibc 2.28+ distros with zero Qt/GTK/OpenSSL dependencies.
+
+If you prefer a desktop-menu install into `~/.local/bin` (also works on macOS for a CLI install with no Gatekeeper prompt):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/remiliacorporation/miladycraft-launcher/master/scripts/install.sh | sh
 ```
-
-- On macOS, installs `Miladycraft Launcher.app` into `/Applications` (or `~/Applications`) with SHA-256 verification and ad-hoc signing, choosing native `arm64` even under Rosetta.
-- On Linux, installs binaries into `~/.local/bin` and creates a desktop entry with application icons.
 
 ### Prism Launcher, MultiMC, or ATLauncher
 
@@ -62,7 +69,7 @@ tools/
 crates/
   ss-types, ss-store, ss-net, ss-patch, ss-pack, ss-vault,
   ss-auth, ss-java, ss-meta, ss-loaders, ss-launch, ss-core
-scripts/                      # install.sh, build-release.sh, package-macos-app.sh
+scripts/                      # install.sh, build-release.sh, package-macos-{app,dmg}.sh, package-linux-appimage.sh
 ```
 
 ## Building from source

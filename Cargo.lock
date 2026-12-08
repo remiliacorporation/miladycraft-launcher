@@ -967,6 +967,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edf234dd1594d6dd434a8fb8cada51ddbbc593e40e4a01556a0b31c62da2775b"
 
 [[package]]
+name = "dunce"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
+
+[[package]]
 name = "ed25519"
 version = "2.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2216,7 +2222,7 @@ dependencies = [
 
 [[package]]
 name = "miladycraft-launcher"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2720,6 +2726,7 @@ version = "5.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d8c8b8e725ad26404d6896eb2f064294a0a7b4f1d9120210d85544684c4ca95"
 dependencies = [
+ "dunce",
  "is-wsl",
  "libc",
 ]
@@ -3798,7 +3805,7 @@ dependencies = [
 
 [[package]]
 name = "smoothstone-pack"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -3866,7 +3873,7 @@ dependencies = [
 
 [[package]]
 name = "ss-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3890,7 +3897,7 @@ dependencies = [
 
 [[package]]
 name = "ss-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3925,7 +3932,7 @@ dependencies = [
 
 [[package]]
 name = "ss-java"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3947,7 +3954,7 @@ dependencies = [
 
 [[package]]
 name = "ss-launch"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3962,7 +3969,7 @@ dependencies = [
 
 [[package]]
 name = "ss-loaders"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3983,7 +3990,7 @@ dependencies = [
 
 [[package]]
 name = "ss-meta"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -3994,7 +4001,7 @@ dependencies = [
 
 [[package]]
 name = "ss-net"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4017,7 +4024,7 @@ dependencies = [
 
 [[package]]
 name = "ss-pack"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4042,7 +4049,7 @@ dependencies = [
 
 [[package]]
 name = "ss-patch"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4054,7 +4061,7 @@ dependencies = [
 
 [[package]]
 name = "ss-store"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4067,7 +4074,7 @@ dependencies = [
 
 [[package]]
 name = "ss-types"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4082,7 +4089,7 @@ dependencies = [
 
 [[package]]
 name = "ss-vault"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chacha20poly1305",

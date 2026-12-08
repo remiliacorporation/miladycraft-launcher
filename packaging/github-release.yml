@@ -1,8 +1,8 @@
-# Release workflow template for remiliacorporation/miladycraft-launcher.
+# Release workflow for remiliacorporation/miladycraft-launcher.
 #
-# Copy to `.github/workflows/release.yml` when ready to cut tagged releases so
-# every platform binary is reproducibly built from source with provenance and
-# SHA256SUMS.txt.
+# Reproducibly builds every platform binary plus the Universal macOS `.dmg`
+# (`Miladycraft-Launcher-macOS.dmg`), `smoothstone-bootstrap.jar`, and
+# `miladycraft.zip` with Sigstore build provenance and `SHA256SUMS.txt`.
 name: Release Miladycraft Launcher
 
 on:
@@ -71,6 +71,7 @@ jobs:
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
           MILADYCRAFT_MSA_CLIENT_ID: ${{ secrets.MILADYCRAFT_MSA_CLIENT_ID }}
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
         run: |
           if [ "${{ matrix.use_zigbuild }}" = "true" ]; then
             cargo zigbuild --release --target "${{ matrix.target }}" -p miladycraft-launcher -p smoothstone-pack
@@ -105,9 +106,18 @@ jobs:
                 exit 70
               fi
             done
+            APPIMAGE_ARCH="x86_64"
+            APPIMAGE_NAME="Miladycraft-Launcher-Linux-x86_64.AppImage"
+            if [[ "${{ matrix.platform }}" == "linux-arm64" ]]; then
+              APPIMAGE_ARCH="aarch64"
+              APPIMAGE_NAME="Miladycraft-Launcher-Linux-arm64.AppImage"
+            fi
+            bash ./scripts/package-linux-appimage.sh "${REL_BIN}" "${APPIMAGE_ARCH}" "dist/${APPIMAGE_NAME}"
           fi
 
           if [[ "${{ matrix.platform }}" == macos-* ]]; then
+            echo "Mach-O build version (${{ matrix.platform }}):"
+            otool -l "${REL_BIN}/miladycraft-launcher" | grep -A4 LC_BUILD_VERSION || true
             # Optional Developer ID certificate import when Apple signing secrets are configured.
             if [[ -n "${APPLE_DEVELOPER_CERT_P12:-}" && -n "${APPLE_CODESIGN_IDENTITY:-}" ]]; then
               KEYCHAIN_PATH="${RUNNER_TEMP}/build.keychain-db"
@@ -116,10 +126,12 @@ jobs:
               security unlock-keychain -p "ci-temp" "${KEYCHAIN_PATH}"
               echo "${APPLE_DEVELOPER_CERT_P12}" | base64 --decode > "${RUNNER_TEMP}/cert.p12"
               security import "${RUNNER_TEMP}/cert.p12" -P "${APPLE_DEVELOPER_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+              security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "ci-temp" "${KEYCHAIN_PATH}"
+              security default-keychain -d user -s "${KEYCHAIN_PATH}"
               security list-keychain -d user -s "${KEYCHAIN_PATH}"
             fi
             VER="${GITHUB_REF_NAME#v}"
-            [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.0"
+            [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.1"
             STAGE="dist/macos-stage"
             mkdir -p "${STAGE}"
             bash ./scripts/package-macos-app.sh "${REL_BIN}" "${STAGE}/Miladycraft Launcher.app" "${VER}"
@@ -152,12 +164,68 @@ jobs:
         with:
           name: release-${{ matrix.platform }}
           path: |
+            dist/*.AppImage
             dist/*.zip
             dist/*.tar.gz
             dist/smoothstone-pack-*
 
-  publish:
+  macos-universal-dmg:
     needs: build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-macos-arm64
+          path: in-arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-macos-x86_64
+          path: in-x86_64
+
+      - name: Build Universal macOS DMG
+        shell: bash
+        env:
+          APPLE_CODESIGN_IDENTITY: ${{ secrets.APPLE_CODESIGN_IDENTITY }}
+          APPLE_DEVELOPER_CERT_P12: ${{ secrets.APPLE_DEVELOPER_CERT_P12 }}
+          APPLE_DEVELOPER_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_CERT_PASSWORD }}
+          APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p extract-arm64 extract-x86_64 dist
+          tar -xzf in-arm64/miladycraft-launcher-macos-arm64.tar.gz -C extract-arm64
+          tar -xzf in-x86_64/miladycraft-launcher-macos-x86_64.tar.gz -C extract-x86_64
+
+          if [[ -n "${APPLE_DEVELOPER_CERT_P12:-}" && -n "${APPLE_CODESIGN_IDENTITY:-}" ]]; then
+            KEYCHAIN_PATH="${RUNNER_TEMP}/build.keychain-db"
+            security create-keychain -p "ci-temp" "${KEYCHAIN_PATH}"
+            security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+            security unlock-keychain -p "ci-temp" "${KEYCHAIN_PATH}"
+            echo "${APPLE_DEVELOPER_CERT_P12}" | base64 --decode > "${RUNNER_TEMP}/cert.p12"
+            security import "${RUNNER_TEMP}/cert.p12" -P "${APPLE_DEVELOPER_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "ci-temp" "${KEYCHAIN_PATH}"
+            security default-keychain -d user -s "${KEYCHAIN_PATH}"
+            security list-keychain -d user -s "${KEYCHAIN_PATH}"
+          fi
+
+          VER="${GITHUB_REF_NAME#v}"
+          [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.1"
+          bash ./scripts/package-macos-dmg.sh \
+            "extract-arm64/Miladycraft Launcher.app/Contents/MacOS" \
+            "extract-x86_64/Miladycraft Launcher.app/Contents/MacOS" \
+            "dist/Miladycraft-Launcher-macOS.dmg" \
+            "${VER}"
+          ls -lh dist/Miladycraft-Launcher-macOS.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-universal-dmg
+          path: dist/Miladycraft-Launcher-macOS.dmg
+
+  publish:
+    needs: [build, macos-universal-dmg]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -187,7 +255,7 @@ jobs:
         run: |
           set -euo pipefail
           cd artifacts
-          sha256sum *.zip *.tar.gz *.jar *.sh smoothstone-pack-* | LC_ALL=C sort > SHA256SUMS.txt
+          sha256sum *.AppImage *.dmg *.zip *.tar.gz *.jar *.sh smoothstone-pack-* | LC_ALL=C sort > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - uses: actions/attest-build-provenance@v2
@@ -202,12 +270,14 @@ jobs:
           body: |
             ## Install Miladycraft Launcher
 
-            - **Windows (`x86_64`):** Download `miladycraft-launcher-windows-x86_64.zip`, extract, and run `miladycraft-launcher.exe`.
-            - **macOS (Apple Silicon & Intel) and Linux (`x86_64` & `arm64`) — zero-prompt installer:**
+            - **Windows (`x86_64`):** Download `miladycraft-launcher-windows-x86_64.zip`, extract it, and run `miladycraft-launcher.exe`.
+            - **macOS (Universal — Apple Silicon & Intel, macOS 12+):** Download **`Miladycraft-Launcher-macOS.dmg`**, open it, and drag **Miladycraft Launcher** into **Applications**.
+              - *First launch:* Because this build is not signed with a paid Apple Developer ID, macOS Gatekeeper will prompt once on first open — click **Done**, then open **System Settings → Privacy & Security → Open Anyway** (or right-click → **Open** on macOS 14 and earlier). No Terminal required.
+            - **Linux (Universal AppImage — Ubuntu, Debian, Fedora, Arch, Mint, SteamOS, etc.):** Download **`Miladycraft-Launcher-Linux-x86_64.AppImage`** (or **`Miladycraft-Launcher-Linux-arm64.AppImage`** for ARM64), mark it executable (right-click → *Properties* → *Allow executing as program*), and double-click to run.
+            - **Optional CLI installer (Linux & macOS):** Installs desktop entries / `/Applications` automatically (and strips macOS quarantine with no Gatekeeper prompt):
               ```sh
               curl -fsSL https://raw.githubusercontent.com/remiliacorporation/miladycraft-launcher/master/scripts/install.sh | sh
               ```
-              On macOS, this installs `Miladycraft Launcher.app` into `/Applications` (or `~/Applications`) with zero Gatekeeper quarantine prompts and automatically picks native `arm64` even under Rosetta.
 
             ## Using Prism Launcher, MultiMC, or ATLauncher?
 

@@ -1636,14 +1636,27 @@ impl LauncherApp {
                             .map_err(|e| format!("{e:#}"))?;
                         let url = pending.auth_url.clone();
                         let params = pending.params.clone();
-                        let _ = crate::open_ext::open_target(&url);
                         if let Ok(mut guard) = session_slot.lock() {
                             *guard = Some(ActiveReminetSession {
-                                auth_url: url,
+                                auth_url: url.clone(),
                                 params: params.clone(),
                                 tls_detected: Arc::clone(&pending.tls_detected),
                                 cancel_tx: pending.cancel_tx.take(),
                             });
+                        }
+                        let open_url = url.clone();
+                        match tokio::task::spawn_blocking(move || {
+                            crate::open_ext::open_target(&open_url)
+                        })
+                        .await
+                        {
+                            Ok(Ok(())) => {}
+                            Ok(Err(e)) => {
+                                tracing::warn!(error = %e, "failed to open RemiNET auth URL in browser");
+                            }
+                            Err(e) => {
+                                tracing::warn!(error = %e, "browser opener task panicked");
+                            }
                         }
                         let code = match pending.callback_rx.await {
                             Ok(Ok(c)) => c,

@@ -18,7 +18,7 @@ use crate::app::{
     POWER_MIN_HEIGHT, POWER_MIN_WIDTH, POWER_WIDTH,
 };
 
-#[derive(Parser, Debug)]
+#[derive(Parser, Debug, PartialEq, Eq)]
 #[command(name = "miladycraft-launcher", version, about = "Miladycraft Launcher")]
 struct Cli {
     /// Open directly into Power Mode.
@@ -34,8 +34,29 @@ struct Cli {
     data_dir: Option<PathBuf>,
 }
 
+/// Strips macOS LaunchServices process serial number flags (`-psn_0_...`) that
+/// Finder / Dock / Spotlight can pass to `.app` bundles before `clap` parses argv.
+fn parse_cli_from<I, T>(args: I) -> Cli
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    let filtered = args
+        .into_iter()
+        .enumerate()
+        .filter(|(idx, arg)| {
+            if *idx == 0 {
+                return true;
+            }
+            let os: std::ffi::OsString = arg.clone().into();
+            !os.to_string_lossy().starts_with("-psn_")
+        })
+        .map(|(_, arg)| arg);
+    Cli::parse_from(filtered)
+}
+
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let cli = parse_cli_from(std::env::args_os());
     let core = Arc::new(LauncherCore::open_with_overrides(
         cli.data_dir.as_deref(),
         cli.portable,
@@ -112,4 +133,35 @@ fn load_window_icon() -> Option<iced::window::Icon> {
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     iced::window::icon::from_rgba(rgba.into_raw(), w, h).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_macos_launchservices_psn_arg() {
+        let cli = parse_cli_from(["miladycraft-launcher", "-psn_0_123456"]);
+        assert_eq!(
+            cli,
+            Cli {
+                power_mode: false,
+                portable: false,
+                data_dir: None,
+            }
+        );
+    }
+
+    #[test]
+    fn preserves_real_flags_alongside_macos_psn_arg() {
+        let cli = parse_cli_from([
+            "miladycraft-launcher",
+            "-psn_0_987654",
+            "--power-mode",
+            "--portable",
+        ]);
+        assert!(cli.power_mode);
+        assert!(cli.portable);
+        assert!(cli.data_dir.is_none());
+    }
 }

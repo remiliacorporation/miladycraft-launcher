@@ -18,7 +18,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.92"
 license = "AGPL-3.0-only"
@@ -50,7 +50,7 @@ fs2 = "0.4"
 futures-util = "0.3"
 hex = "0.4"
 iced = { version = "=0.14.0", default-features = false, features = ["tiny-skia", "x11", "wayland", "tokio", "image-without-codecs", "fira-sans", "basic-shaping", "crisp"] }
-open = "5.3"
+open = { version = "5.3", features = ["shellexecute-on-windows"] }
 percent-encoding = "2.3"
 quick-xml = "0.37"
 rand = "0.8"
