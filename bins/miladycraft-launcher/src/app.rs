@@ -91,6 +91,7 @@ pub enum RecoveryAction {
     BackupRepairOfficialProfiles,
     OpenAdvancedOptions,
     OpenOfficialDir,
+    RevealOfficialLauncher,
     ViewLog,
 }
 
@@ -105,6 +106,7 @@ impl RecoveryAction {
             Self::BackupRepairOfficialProfiles => "Backup & Repair",
             Self::OpenAdvancedOptions => "Client ID",
             Self::OpenOfficialDir => "Open .minecraft",
+            Self::RevealOfficialLauncher => "Reveal Minecraft",
             Self::ViewLog => "View log",
         }
     }
@@ -564,6 +566,17 @@ impl LauncherApp {
             .load_pack_state(&target_id)
             .is_ok_and(|s| s.applied_pack_version.is_some());
         self.recovery_actions = classify_recovery_actions(&err, has_synced_pack);
+        if self.console_lines.len() >= MAX_CONSOLE_LINES {
+            self.console_lines.pop_front();
+        }
+        self.console_lines.push_back(LogRecord {
+            seq: 0,
+            timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+            thread: "launcher".to_owned(),
+            level: ss_launch::LogLevel::Error,
+            message: err.clone(),
+        });
+        tracing::error!(error = %err, "launcher action failed");
         self.status_error = Some(err);
     }
 
@@ -1285,6 +1298,14 @@ impl LauncherApp {
                 RecoveryAction::OpenOfficialDir => {
                     if let Ok(dir) = ss_core::official_minecraft_dir() {
                         let _ = crate::open_ext::open_target(dir);
+                    }
+                    Task::none()
+                }
+                RecoveryAction::RevealOfficialLauncher => {
+                    if let Err(e) =
+                        ss_core::reveal_official_launcher_in_file_manager(&self.core.data_root)
+                    {
+                        self.set_error_with_recovery(format!("{e:#}"));
                     }
                     Task::none()
                 }
@@ -2796,6 +2817,12 @@ fn classify_recovery_actions(err: &str, can_play_offline: bool) -> Vec<RecoveryA
         return vec![
             RecoveryAction::OpenAdvancedOptions,
             RecoveryAction::OpenMinecraftDownload,
+        ];
+    }
+    if lower.contains("rosetta") || lower.contains("minecraft.app") {
+        return vec![
+            RecoveryAction::RevealOfficialLauncher,
+            RecoveryAction::ViewLog,
         ];
     }
     if lower.contains("minecraft.exe")

@@ -8,7 +8,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use ss_auth::{AuthDiagnostics, AuthManager, DeviceCodeChallenge, PendingBrowserAuth};
 use ss_java::{JavaManager, JavaRuntimeInfo, plan_memory};
-use ss_launch::{CrashDiagnosis, LogRecord, diagnose_crash, spawn_minecraft};
+use ss_launch::{CrashDiagnosis, LogLevel, LogRecord, diagnose_crash, spawn_minecraft};
 use ss_loaders::{
     RuntimeLayout, extract_legacy_natives, prepare_runtime, resolve_required_java_major,
 };
@@ -35,8 +35,9 @@ pub use official_launcher::{
     backup_and_reset_official_profiles, detect_managed_official_launcher, detect_official_launcher,
     detect_official_launcher_with_managed, detect_official_minecraft_profile,
     ensure_official_launcher_installed, is_official_launcher_running, official_minecraft_dir,
-    spawn_official_launcher, spawn_official_launcher_target, spawn_official_launcher_with_managed,
-    upsert_official_profile, write_official_quick_play_version_json,
+    reveal_official_launcher_in_file_manager, spawn_official_launcher,
+    spawn_official_launcher_target, spawn_official_launcher_with_managed, upsert_official_profile,
+    write_official_quick_play_version_json,
 };
 pub use reminet::{
     PendingReminetLogin, ReminetExchangeParams, ReminetHandoffReceipt, ReminetLinkStatus,
@@ -1998,6 +1999,31 @@ impl LauncherCore {
             },
         )?;
 
+        let emit_launcher_log = |level: LogLevel, msg: String| {
+            let _ = event_tx.send(LauncherEvent::GameLog {
+                instance_id: inst_id.clone(),
+                record: LogRecord {
+                    seq: 0,
+                    timestamp: Utc::now().format("%H:%M:%S").to_string(),
+                    thread: "launcher".to_owned(),
+                    level,
+                    message: msg,
+                },
+            });
+        };
+        emit_launcher_log(
+            LogLevel::Info,
+            format!(
+                "Prepared '{}' ({}) on {} with Java {} ({}, {})",
+                profile_name,
+                official_version_id,
+                platform.label(),
+                java_runtime.major,
+                java_runtime.arch,
+                gui_java.display()
+            ),
+        );
+
         cfg.last_played_at = Some(Utc::now().to_rfc3339());
         let _ = self.save_instance(&cfg);
 
@@ -2033,11 +2059,29 @@ impl LauncherCore {
                 fraction: 0.99,
                 detail: profile_name.clone(),
             });
-            let opened = spawn_official_launcher_target(
-                &target,
-                Some(&official_dir),
-                official_dir_override.is_some(),
-            )?;
+            emit_launcher_log(
+                LogLevel::Info,
+                format!(
+                    "Opening Official Minecraft Launcher: {} (already_running={})",
+                    target.description, already_running
+                ),
+            );
+            let target_for_spawn = target.clone();
+            let dir_for_spawn = official_dir.clone();
+            let explicit_dir = official_dir_override.is_some();
+            let opened = tokio::task::spawn_blocking(move || {
+                spawn_official_launcher_target(
+                    &target_for_spawn,
+                    Some(&dir_for_spawn),
+                    explicit_dir,
+                )
+            })
+            .await
+            .context("Official Minecraft Launcher task failed")??;
+            emit_launcher_log(
+                LogLevel::Info,
+                format!("Official Minecraft Launcher started: {opened}"),
+            );
             (Some(opened), target.managed)
         } else {
             let existing = detect_official_launcher_with_managed(&self.data_root);

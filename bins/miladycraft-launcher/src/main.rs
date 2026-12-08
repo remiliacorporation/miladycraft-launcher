@@ -116,7 +116,7 @@ fn main() -> Result<()> {
 fn init_file_logging(data_root: &std::path::Path) {
     let log_path = data_root.join("launcher.log");
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     if let Ok(file) = OpenOptions::new().create(true).append(true).open(log_path) {
         let _ = tracing_subscriber::fmt()
             .with_env_filter(filter)

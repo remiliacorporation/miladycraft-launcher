@@ -23,7 +23,10 @@ pub struct TargetPlatform {
 }
 
 impl TargetPlatform {
-    pub const fn current() -> Self {
+    /// Resolves the native host platform. On Apple Silicon Macs running an `x86_64`
+    /// binary under Rosetta 2, probes `sysctl.proc_translated` once so native `arm64`
+    /// runtimes and libraries are still selected.
+    pub fn current() -> Self {
         let os = if cfg!(target_os = "windows") {
             Os::Windows
         } else if cfg!(target_os = "macos") {
@@ -35,6 +38,8 @@ impl TargetPlatform {
             Arch::Arm64
         } else if cfg!(target_arch = "x86") {
             Arch::X86
+        } else if is_macos_rosetta_translated() {
+            Arch::Arm64
         } else {
             Arch::X64
         };
@@ -100,4 +105,28 @@ impl TargetPlatform {
             (Os::MacOs, Arch::X86) => "macos-x86",
         }
     }
+}
+
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+fn is_macos_rosetta_translated() -> bool {
+    use std::process::{Command, Stdio};
+    use std::sync::OnceLock;
+
+    static TRANSLATED: OnceLock<bool> = OnceLock::new();
+    *TRANSLATED.get_or_init(|| {
+        Command::new("/usr/sbin/sysctl")
+            .args(["-in", "sysctl.proc_translated"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "1")
+    })
+}
+
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+const fn is_macos_rosetta_translated() -> bool {
+    false
 }

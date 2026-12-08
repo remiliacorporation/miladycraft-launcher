@@ -131,7 +131,7 @@ jobs:
               security list-keychain -d user -s "${KEYCHAIN_PATH}"
             fi
             VER="${GITHUB_REF_NAME#v}"
-            [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.1"
+            [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.2"
             STAGE="dist/macos-stage"
             mkdir -p "${STAGE}"
             bash ./scripts/package-macos-app.sh "${REL_BIN}" "${STAGE}/Miladycraft Launcher.app" "${VER}"
@@ -211,7 +211,7 @@ jobs:
           fi
 
           VER="${GITHUB_REF_NAME#v}"
-          [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.1"
+          [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.2"
           bash ./scripts/package-macos-dmg.sh \
             "extract-arm64/Miladycraft Launcher.app/Contents/MacOS" \
             "extract-x86_64/Miladycraft Launcher.app/Contents/MacOS" \

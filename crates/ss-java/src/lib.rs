@@ -125,6 +125,18 @@ impl JavaManager {
         &self.runtimes_dir
     }
 
+    fn effective_platform_for_major(&self, major: u32) -> TargetPlatform {
+        // Java 8 on Apple Silicon has no arm64 Temurin build; use x64 under Rosetta (matches x64 LWJGL).
+        if major <= 8 && self.platform.os == Os::MacOs && self.platform.arch == Arch::Arm64 {
+            TargetPlatform {
+                os: Os::MacOs,
+                arch: Arch::X64,
+            }
+        } else {
+            self.platform
+        }
+    }
+
     /// Lists all managed Temurin runtimes currently installed in `runtimes_dir`.
     pub fn list_managed(&self) -> Result<Vec<JavaRuntimeInfo>> {
         if !self.runtimes_dir.is_dir() {
@@ -184,7 +196,25 @@ impl JavaManager {
         // Clean up any stale failed staging directories before checking/installing.
         self.cleanup_stale_staging(major);
 
-        if let Some(existing) = self.list_managed()?.into_iter().find(|r| r.major == major) {
+        let effective_platform = self.effective_platform_for_major(major);
+        let expected_arch = effective_platform.label();
+
+        for existing in self
+            .list_managed()?
+            .into_iter()
+            .filter(|r| r.major == major)
+        {
+            if existing.arch != expected_arch {
+                tracing::warn!(
+                    path = %existing.java_executable.display(),
+                    major,
+                    existing_arch = %existing.arch,
+                    expected_arch,
+                    "managed Java runtime architecture mismatch; removing for native reinstall"
+                );
+                self.remove_managed_runtime_dir(&existing);
+                continue;
+            }
             if verify_java_runs_major(&existing.java_executable, Some(major)).is_ok() {
                 return Ok(existing);
             }
@@ -195,17 +225,6 @@ impl JavaManager {
             );
             self.remove_managed_runtime_dir(&existing);
         }
-
-        // Java 8 on Apple Silicon has no arm64 Temurin build; use x64 under Rosetta (matches x64 LWJGL).
-        let effective_platform =
-            if major <= 8 && self.platform.os == Os::MacOs && self.platform.arch == Arch::Arm64 {
-                TargetPlatform {
-                    os: Os::MacOs,
-                    arch: Arch::X64,
-                }
-            } else {
-                self.platform
-            };
 
         let api_url = format!(
             "{}/v3/assets/latest/{major}/hotspot?os={}&architecture={}&image_type=jre&vendor=eclipse",
@@ -498,11 +517,23 @@ impl JavaManager {
             }
         }
 
+        let expected_arch = self.effective_platform_for_major(required_major).label();
         for managed in self
             .list_managed()?
             .into_iter()
             .filter(|r| r.major == required_major)
         {
+            if managed.arch != expected_arch {
+                tracing::warn!(
+                    path = %managed.java_executable.display(),
+                    major = required_major,
+                    existing_arch = %managed.arch,
+                    expected_arch,
+                    "managed Java runtime architecture mismatch; purging for native reinstall"
+                );
+                self.remove_managed_runtime_dir(&managed);
+                continue;
+            }
             if verify_java_runs_major(&managed.java_executable, Some(required_major)).is_ok() {
                 return Ok(Some(managed));
             }
@@ -814,6 +845,38 @@ mod tests {
         assert!(
             !bad_dir.exists(),
             "corrupted managed Java directory should be purged for automatic reinstall"
+        );
+    }
+
+    #[test]
+    fn purges_wrong_arch_managed_java_on_apple_silicon() {
+        let tmp = tempfile::tempdir().unwrap();
+        let arm_mac = TargetPlatform {
+            os: Os::MacOs,
+            arch: Arch::Arm64,
+        };
+        let mgr = JavaManager::with_platform(tmp.path().join("runtimes"), arm_mac);
+        let x64_dir = mgr.runtimes_dir().join("temurin-21-21.0.5-macos-x64");
+        let bin_dir = x64_dir.join("Contents/Home/bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::write(bin_dir.join("java"), b"stub").unwrap();
+        let receipt = ManagedRuntimeReceipt {
+            schema: 1,
+            major: 21,
+            semver: "21.0.5".to_owned(),
+            vendor: "Eclipse Temurin".to_owned(),
+            platform: "macos-x64".to_owned(),
+            package_sha256: "0".repeat(64),
+            installed_at: "2026-12-07T00:00:00Z".to_owned(),
+            relative_java: "Contents/Home/bin/java".to_owned(),
+        };
+        atomic_write_json(&x64_dir.join("runtime-receipt.json"), &receipt).unwrap();
+
+        let found = mgr.find_existing_for_major(21, None).unwrap();
+        assert!(found.is_none());
+        assert!(
+            !x64_dir.exists(),
+            "Intel macos-x64 Java 21 must be purged on Apple Silicon so native macos-arm64 is installed"
         );
     }
 }

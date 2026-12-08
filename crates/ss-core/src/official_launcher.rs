@@ -383,8 +383,14 @@ where
             total_bytes: approx_total,
         });
 
-        let final_app = install_dir.join("Minecraft.app");
-        let staging_app = install_dir.join("Minecraft.app.staging");
+        // Prefer `~/Applications/Minecraft.app` so LaunchServices / Spotlight index it
+        // cleanly and Mojang's built-in updater has full user write permission.
+        let target_parent = directories::BaseDirs::new()
+            .map(|b| b.home_dir().join("Applications"))
+            .filter(|dir| fs::create_dir_all(dir).is_ok())
+            .unwrap_or_else(|| install_dir.clone());
+        let final_app = target_parent.join("Minecraft.app");
+        let staging_app = target_parent.join(".Minecraft.app.staging");
         let dmg_clone = dmg_path.clone();
         let mnt_clone = mount_point.clone();
         let staging_clone = staging_app.clone();
@@ -429,6 +435,21 @@ where
                         String::from_utf8_lossy(&ditto.stderr).trim()
                     );
                 }
+                let exe = resolve_macos_bundle_executable(&staging_clone);
+                if !exe.is_file() {
+                    bail!(
+                        "copied Minecraft.app is missing executable {}",
+                        exe.display()
+                    );
+                }
+                // Strip any inherited quarantine flag before moving into place.
+                let _ = Command::new("/usr/bin/xattr")
+                    .args(["-dr", "com.apple.quarantine"])
+                    .arg(&staging_clone)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
                 Ok(())
             })();
 
@@ -994,8 +1015,18 @@ pub fn is_official_launcher_running() -> bool {
     }
     #[cfg(target_os = "macos")]
     {
-        for name in ["Minecraft", "launcher"] {
-            if Command::new("pgrep")
+        if Command::new("/usr/bin/pgrep")
+            .args(["-f", r"Minecraft\.app/Contents/MacOS/launcher"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+        {
+            return true;
+        }
+        for name in ["Minecraft", "Minecraft Launcher"] {
+            if Command::new("/usr/bin/pgrep")
                 .args(["-x", name])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -1058,6 +1089,7 @@ pub fn spawn_official_launcher_target(
             if let Some(dir) = pass_work_dir {
                 cmd.arg("--workDir").arg(clean_native_path(dir));
             }
+            scrub_linux_appimage_env(&mut cmd);
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
@@ -1079,18 +1111,10 @@ pub fn spawn_official_launcher_target(
                 .context("failed to open Microsoft Store Minecraft Launcher")?;
         }
         OfficialLauncherKind::MacOsApp(app_bundle) => {
-            let mut cmd = Command::new("open");
-            cmd.arg("-a").arg(app_bundle);
-            if let Some(dir) = pass_work_dir {
-                cmd.arg("--args")
-                    .arg("--workDir")
-                    .arg(clean_native_path(dir));
-            }
-            cmd.stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .with_context(|| format!("failed to open {}", app_bundle.display()))?;
+            // Mojang's Minecraft.app uses `~/Library/Application Support/minecraft` by default;
+            // only pass `--args --workDir` when the user explicitly overrode the directory.
+            let mac_work_dir = work_dir.filter(|_| explicit_work_dir);
+            return launch_macos_official_app(app_bundle, target, mac_work_dir);
         }
         OfficialLauncherKind::Flatpak(app_id) => {
             let mut cmd = Command::new("flatpak");
@@ -1098,6 +1122,7 @@ pub fn spawn_official_launcher_target(
             if let Some(dir) = pass_work_dir {
                 cmd.arg("--workDir").arg(clean_native_path(dir));
             }
+            scrub_linux_appimage_env(&mut cmd);
             cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -1107,6 +1132,343 @@ pub fn spawn_official_launcher_target(
     }
 
     Ok(target.description.clone())
+}
+
+/// Reveals the resolved Official Minecraft Launcher in Finder / Explorer / file manager
+/// (helpful on Apple Silicon Macs where double-clicking `Minecraft.app` triggers Apple's
+/// native Rosetta 2 install prompt with zero Terminal).
+pub fn reveal_official_launcher_in_file_manager(data_root: &Path) -> Result<PathBuf> {
+    let target = detect_official_launcher_with_managed(data_root)
+        .ok_or_else(|| anyhow!("Official Minecraft Launcher is not installed yet"))?;
+    let path = match target.kind {
+        OfficialLauncherKind::MacOsApp(p) | OfficialLauncherKind::Executable(p) => p,
+        OfficialLauncherKind::WindowsStoreApp(_) | OfficialLauncherKind::Flatpak(_) => {
+            official_minecraft_dir()?
+        }
+    };
+
+    #[cfg(target_os = "macos")]
+    {
+        let out = Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(&path)
+            .stdin(Stdio::null())
+            .output()
+            .with_context(|| format!("failed to reveal {} in Finder", path.display()))?;
+        if !out.status.success() {
+            bail!(
+                "Finder reveal failed for {}: {}",
+                path.display(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let dir = path.parent().unwrap_or(&path);
+        Command::new("explorer.exe")
+            .arg(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .with_context(|| format!("failed to open {}", dir.display()))?;
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let dir = path.parent().unwrap_or(&path);
+        let mut cmd = Command::new("xdg-open");
+        cmd.arg(dir);
+        scrub_linux_appimage_env(&mut cmd);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .with_context(|| format!("failed to open {}", dir.display()))?;
+    }
+
+    Ok(path)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn scrub_linux_appimage_env(cmd: &mut Command) {
+    let restored_ld = std::env::var("SYSTEM_LD_LIBRARY_PATH")
+        .or_else(|_| std::env::var("ORIG_LD_LIBRARY_PATH"))
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty());
+    for key in [
+        "APPIMAGE",
+        "APPDIR",
+        "ARGV0",
+        "OWD",
+        "LD_LIBRARY_PATH",
+        "LD_PRELOAD",
+        "QT_PLUGIN_PATH",
+        "QT_QPA_PLATFORM_PLUGIN_PATH",
+        "GTK_PATH",
+        "GIO_EXTRA_MODULES",
+    ] {
+        cmd.env_remove(key);
+    }
+    if let Some(ld) = restored_ld {
+        cmd.env("LD_LIBRARY_PATH", ld);
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn scrub_linux_appimage_env(_cmd: &mut Command) {}
+
+#[cfg(target_os = "macos")]
+fn is_apple_silicon_host() -> bool {
+    ss_types::TargetPlatform::current().arch == ss_types::Arch::Arm64
+}
+
+#[cfg(target_os = "macos")]
+fn is_rosetta2_installed() -> bool {
+    if Path::new("/Library/Apple/usr/share/rosetta/rosetta").exists() {
+        return true;
+    }
+    Command::new("/usr/bin/arch")
+        .args(["-x86_64", "/usr/bin/true"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[cfg(target_os = "macos")]
+fn launch_macos_official_app(
+    app_bundle: &Path,
+    target: &OfficialLauncherTarget,
+    mac_work_dir: Option<&Path>,
+) -> Result<String> {
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    let bundle_exe = resolve_macos_bundle_executable(app_bundle);
+    if !bundle_exe.is_file() {
+        bail!(
+            "Official Minecraft Launcher bundle {} is incomplete (missing {})",
+            app_bundle.display(),
+            bundle_exe.display()
+        );
+    }
+
+    if target.managed {
+        let _ = Command::new("/usr/bin/xattr")
+            .args(["-dr", "com.apple.quarantine"])
+            .arg(app_bundle)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+
+    let needs_rosetta = is_apple_silicon_host() && macho_binary_requires_x86_64(&bundle_exe);
+    let rosetta_ready = !needs_rosetta || is_rosetta2_installed();
+
+    // Launch the `.app` bundle directly via `/usr/bin/open` (without `-a`) and check its
+    // exit status and stderr rather than ignoring failures from `.spawn()`.
+    let mut open_cmd = Command::new("/usr/bin/open");
+    open_cmd.arg(app_bundle);
+    if let Some(dir) = mac_work_dir {
+        open_cmd
+            .arg("--args")
+            .arg("--workDir")
+            .arg(clean_native_path(dir));
+    }
+    let open_out = open_cmd.stdin(Stdio::null()).output().with_context(|| {
+        format!(
+            "failed to invoke /usr/bin/open for {}",
+            app_bundle.display()
+        )
+    })?;
+
+    if open_out.status.success() {
+        if needs_rosetta && !rosetta_ready {
+            thread::sleep(Duration::from_millis(350));
+            if !is_official_launcher_running() {
+                bail!(
+                    "Mojang's official Minecraft Launcher (Minecraft.app) is Intel-only and requires Rosetta 2 on Apple Silicon. Click 'Reveal Minecraft.app' and double-click Minecraft to install Rosetta 2 (or run 'softwareupdate --install-rosetta --agree-to-license' in Terminal), then click PLAY again."
+                );
+            }
+        }
+        return Ok(target.description.clone());
+    }
+
+    let open_stderr = String::from_utf8_lossy(&open_out.stderr).trim().to_owned();
+    let lower_err = open_stderr.to_ascii_lowercase();
+    if (needs_rosetta && !rosetta_ready)
+        || lower_err.contains("-10661")
+        || lower_err.contains("bad cpu type")
+        || lower_err.contains("rosetta")
+    {
+        bail!(
+            "Mojang's official Minecraft Launcher (Minecraft.app) is Intel-only and requires Rosetta 2 on Apple Silicon ({open_stderr}). Click 'Reveal Minecraft.app' and double-click Minecraft to install Rosetta 2 (or run 'softwareupdate --install-rosetta --agree-to-license' in Terminal), then click PLAY again."
+        );
+    }
+
+    tracing::warn!(
+        app = %app_bundle.display(),
+        status = %open_out.status,
+        stderr = %open_stderr,
+        "/usr/bin/open failed for Minecraft.app; falling back to direct bundle executable"
+    );
+
+    // Fallback: execute `<app>/Contents/MacOS/<executable>` directly when LaunchServices
+    // refuses an unregistered bundle path or `--args`, probing briefly for early crash.
+    let mut direct = Command::new(&bundle_exe);
+    if let Some(parent) = bundle_exe.parent() {
+        direct.current_dir(parent);
+    }
+    if let Some(dir) = mac_work_dir {
+        direct.arg("--workDir").arg(clean_native_path(dir));
+    }
+    direct
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+
+    let mut child = direct.spawn().with_context(|| {
+        format!(
+            "failed to open {} via /usr/bin/open ({open_stderr}) or directly via {}",
+            app_bundle.display(),
+            bundle_exe.display()
+        )
+    })?;
+
+    let deadline = Instant::now() + Duration::from_millis(800);
+    loop {
+        match child.try_wait()? {
+            Some(status) if status.success() => {
+                return Ok(format!("{} (direct)", target.description));
+            }
+            Some(status) => {
+                let mut err_buf = String::new();
+                if let Some(mut se) = child.stderr.take() {
+                    let _ = se.read_to_string(&mut err_buf);
+                }
+                let direct_err = err_buf.trim();
+                bail!(
+                    "failed to open Official Minecraft Launcher {}: /usr/bin/open failed ({open_stderr}) and direct launch exited with {status}{}",
+                    app_bundle.display(),
+                    if direct_err.is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {direct_err}")
+                    }
+                );
+            }
+            None => {
+                if Instant::now() >= deadline {
+                    return Ok(format!("{} (direct)", target.description));
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn launch_macos_official_app(
+    app_bundle: &Path,
+    _target: &OfficialLauncherTarget,
+    _mac_work_dir: Option<&Path>,
+) -> Result<String> {
+    bail!(
+        "cannot launch macOS bundle {} on this platform",
+        app_bundle.display()
+    )
+}
+
+/// Resolves the executable inside a macOS `.app` bundle using `Contents/Info.plist`'s
+/// `CFBundleExecutable`, falling back to `Contents/MacOS/launcher`.
+#[allow(dead_code)]
+fn resolve_macos_bundle_executable(app_bundle: &Path) -> PathBuf {
+    let plist_path = app_bundle.join("Contents/Info.plist");
+    if let Ok(text) = fs::read_to_string(&plist_path)
+        && let Some(exe_name) = extract_plist_string_value(&text, "CFBundleExecutable")
+        && !exe_name.is_empty()
+        && !exe_name.contains('/')
+        && !exe_name.contains('\\')
+    {
+        return app_bundle.join("Contents/MacOS").join(exe_name);
+    }
+    app_bundle.join("Contents/MacOS/launcher")
+}
+
+#[allow(dead_code)]
+fn extract_plist_string_value(plist_xml: &str, key: &str) -> Option<String> {
+    let needle = format!("<key>{key}</key>");
+    let start = plist_xml.find(&needle)?;
+    let after_key = &plist_xml[start + needle.len()..];
+    let str_open = after_key.find("<string>")?;
+    let after_open = &after_key[str_open + "<string>".len()..];
+    let str_close = after_open.find("</string>")?;
+    Some(after_open[..str_close].trim().to_owned())
+}
+
+/// Returns `true` when `path` is a Mach-O executable that contains `x86_64` code
+/// without an `arm64` slice (i.e. requires Rosetta 2 on Apple Silicon Macs).
+#[allow(dead_code)]
+fn macho_binary_requires_x86_64(path: &Path) -> bool {
+    let Ok(mut f) = File::open(path) else {
+        return false;
+    };
+    let mut buf = [0u8; 4096];
+    let Ok(n) = f.read(&mut buf) else {
+        return false;
+    };
+    parse_macho_requires_x86_64(&buf[..n])
+}
+
+#[allow(dead_code)]
+fn parse_macho_requires_x86_64(bytes: &[u8]) -> bool {
+    const CPU_TYPE_X86_64: u32 = 0x0100_0007;
+    const CPU_TYPE_ARM64: u32 = 0x0100_000C;
+
+    if bytes.len() < 8 {
+        return false;
+    }
+    let magic_be = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    match magic_be {
+        // MH_MAGIC_64 little-endian (`0xCF 0xFA 0xED 0xFE`)
+        0xCFFA_EDFE => {
+            let cputype = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+            cputype == CPU_TYPE_X86_64
+        }
+        // FAT_MAGIC big-endian (`0xCA 0xFE 0xBA 0xBE`)
+        0xCAFE_BABE => {
+            let nfat = u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+            let mut has_x86_64 = false;
+            let mut has_arm64 = false;
+            for i in 0..nfat.min(16) {
+                let off = 8 + i * 20;
+                if off + 4 > bytes.len() {
+                    break;
+                }
+                let cputype = u32::from_be_bytes([
+                    bytes[off],
+                    bytes[off + 1],
+                    bytes[off + 2],
+                    bytes[off + 3],
+                ]);
+                if cputype == CPU_TYPE_X86_64 {
+                    has_x86_64 = true;
+                } else if cputype == CPU_TYPE_ARM64 {
+                    has_arm64 = true;
+                }
+            }
+            has_x86_64 && !has_arm64
+        }
+        _ => false,
+    }
 }
 
 /// Spawns either an installed system Official Minecraft Launcher or our managed copy in `data_root`.
@@ -1455,5 +1817,33 @@ mod tests {
         )
         .unwrap();
         assert_eq!(vanilla_qp, "neoforge-21.1.264-quickplay");
+    }
+
+    #[test]
+    fn macho_header_detects_x86_64_only_vs_arm64_and_universal() {
+        // Single-arch x86_64 Mach-O (matches Mojang's Minecraft.dmg launcher binary).
+        let x64_macho = [0xCF, 0xFA, 0xED, 0xFE, 0x07, 0x00, 0x00, 0x01];
+        assert!(parse_macho_requires_x86_64(&x64_macho));
+
+        // Single-arch arm64 Mach-O.
+        let arm64_macho = [0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01];
+        assert!(!parse_macho_requires_x86_64(&arm64_macho));
+
+        // Universal fat Mach-O containing both x86_64 and arm64 slices.
+        let mut universal = Vec::new();
+        universal.extend_from_slice(&0xCAFE_BABEu32.to_be_bytes());
+        universal.extend_from_slice(&2u32.to_be_bytes());
+        universal.extend_from_slice(&0x0100_0007u32.to_be_bytes());
+        universal.extend_from_slice(&[0u8; 16]);
+        universal.extend_from_slice(&0x0100_000Cu32.to_be_bytes());
+        universal.extend_from_slice(&[0u8; 16]);
+        assert!(!parse_macho_requires_x86_64(&universal));
+
+        // Plist CFBundleExecutable parsing.
+        let plist = "<dict><key>CFBundleExecutable</key><string>launcher</string></dict>";
+        assert_eq!(
+            extract_plist_string_value(plist, "CFBundleExecutable").as_deref(),
+            Some("launcher")
+        );
     }
 }
