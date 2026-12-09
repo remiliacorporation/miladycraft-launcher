@@ -37,6 +37,9 @@ url.workspace = true
 uuid.workspace = true
 walkdir.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+sysinfo.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 

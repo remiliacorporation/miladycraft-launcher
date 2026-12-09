@@ -989,29 +989,26 @@ pub fn detect_official_minecraft_profile(dot_minecraft: &Path) -> Option<Officia
     None
 }
 
+/// Returns true when a Windows process image name matches the Official Minecraft Launcher.
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+fn is_official_windows_launcher_image(name: &std::ffi::OsStr) -> bool {
+    name.eq_ignore_ascii_case("Minecraft.exe") || name.eq_ignore_ascii_case("MinecraftLauncher.exe")
+}
+
 /// Best-effort check whether an Official Minecraft Launcher process is currently open.
 pub fn is_official_launcher_running() -> bool {
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        for img in ["Minecraft.exe", "MinecraftLauncher.exe"] {
-            let mut cmd = Command::new("tasklist");
-            cmd.args(["/NH", "/FI", &format!("IMAGENAME eq {img}")])
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .creation_flags(0x0800_0000);
-            if let Ok(out) = cmd.output() {
-                let text = String::from_utf8_lossy(&out.stdout);
-                if text
-                    .to_ascii_lowercase()
-                    .contains(&img.to_ascii_lowercase())
-                {
-                    return true;
-                }
-            }
-        }
-        false
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        sys.processes()
+            .values()
+            .any(|proc_info| is_official_windows_launcher_image(proc_info.name()))
     }
     #[cfg(target_os = "macos")]
     {
@@ -1845,5 +1842,17 @@ mod tests {
             extract_plist_string_value(plist, "CFBundleExecutable").as_deref(),
             Some("launcher")
         );
+    }
+
+    #[test]
+    fn official_windows_launcher_image_matching_is_case_insensitive() {
+        use std::ffi::OsStr;
+        assert!(is_official_windows_launcher_image(OsStr::new(
+            "Minecraft.exe"
+        )));
+        assert!(is_official_windows_launcher_image(OsStr::new(
+            "minecraftlauncher.exe"
+        )));
+        assert!(!is_official_windows_launcher_image(OsStr::new("javaw.exe")));
     }
 }

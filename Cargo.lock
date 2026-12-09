@@ -2222,7 +2222,7 @@ dependencies = [
 
 [[package]]
 name = "miladycraft-launcher"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3805,7 +3805,7 @@ dependencies = [
 
 [[package]]
 name = "smoothstone-pack"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -3818,6 +3818,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 0.8.23",
+ "winresource",
 ]
 
 [[package]]
@@ -3873,7 +3874,7 @@ dependencies = [
 
 [[package]]
 name = "ss-auth"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3897,7 +3898,7 @@ dependencies = [
 
 [[package]]
 name = "ss-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3920,6 +3921,7 @@ dependencies = [
  "ss-store",
  "ss-types",
  "ss-vault",
+ "sysinfo",
  "tar",
  "tempfile",
  "tokio",
@@ -3932,7 +3934,7 @@ dependencies = [
 
 [[package]]
 name = "ss-java"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3954,7 +3956,7 @@ dependencies = [
 
 [[package]]
 name = "ss-launch"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3969,7 +3971,7 @@ dependencies = [
 
 [[package]]
 name = "ss-loaders"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3990,7 +3992,7 @@ dependencies = [
 
 [[package]]
 name = "ss-meta"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "serde",
@@ -4001,7 +4003,7 @@ dependencies = [
 
 [[package]]
 name = "ss-net"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4024,7 +4026,7 @@ dependencies = [
 
 [[package]]
 name = "ss-pack"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4049,7 +4051,7 @@ dependencies = [
 
 [[package]]
 name = "ss-patch"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4061,7 +4063,7 @@ dependencies = [
 
 [[package]]
 name = "ss-store"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4074,7 +4076,7 @@ dependencies = [
 
 [[package]]
 name = "ss-types"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4089,7 +4091,7 @@ dependencies = [
 
 [[package]]
 name = "ss-vault"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "chacha20poly1305",

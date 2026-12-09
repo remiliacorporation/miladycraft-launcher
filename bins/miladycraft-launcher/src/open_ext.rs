@@ -26,31 +26,11 @@ pub fn open_target<T: AsRef<OsStr>>(target: T) -> io::Result<()> {
 
 #[cfg(target_os = "windows")]
 fn open_windows(raw: &OsStr) -> io::Result<()> {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
     // With `shellexecute-on-windows`, `open::that_detached` calls ShellExecuteExW directly
-    // (instant, zero PowerShell spawn, preserves OAuth `&` query parameters verbatim).
+    // (instant, zero subprocess spawn, preserves OAuth `&` query parameters verbatim).
     if open::that_detached(raw).is_ok() {
         return Ok(());
     }
-
-    let text = raw.to_string_lossy();
-    if is_http_url(&text) {
-        let spawn_res = Command::new("rundll32.exe")
-            .args(["url.dll,FileProtocolHandler", text.as_ref()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
-        if spawn_res.is_ok() {
-            return Ok(());
-        }
-    }
-
     open::that(raw)
 }
 

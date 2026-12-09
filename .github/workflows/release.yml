@@ -131,7 +131,7 @@ jobs:
               security list-keychain -d user -s "${KEYCHAIN_PATH}"
             fi
             VER="${GITHUB_REF_NAME#v}"
-            [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.2"
+            [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.3"
             STAGE="dist/macos-stage"
             mkdir -p "${STAGE}"
             bash ./scripts/package-macos-app.sh "${REL_BIN}" "${STAGE}/Miladycraft Launcher.app" "${VER}"
@@ -145,6 +145,25 @@ jobs:
               xcrun stapler staple "${STAGE}/Miladycraft Launcher.app"
             fi
             tar -C "${STAGE}" -czf "dist/miladycraft-launcher-${{ matrix.platform }}.tar.gz" "Miladycraft Launcher.app"
+          elif [[ "${{ matrix.platform }}" == windows-* ]]; then
+            GUI_STAGE="dist/windows-gui-stage"
+            CLI_STAGE="dist/windows-cli-stage"
+            rm -rf "${GUI_STAGE}" "${CLI_STAGE}"
+            mkdir -p "${GUI_STAGE}" "${CLI_STAGE}"
+
+            cp "${REL_BIN}/miladycraft-launcher.exe" "${GUI_STAGE}/"
+            cp LICENSE LICENSE-SSL LICENSE-VPL README.md "${GUI_STAGE}/"
+
+            cp "${REL_BIN}/miladycraft-cli.exe" "${CLI_STAGE}/"
+            cp "${REL_BIN}/smoothstone-pack.exe" "${CLI_STAGE}/"
+            cp LICENSE LICENSE-SSL LICENSE-VPL README.md "${CLI_STAGE}/"
+
+            powershell.exe -NoProfile -Command "Compress-Archive -Path '${GUI_STAGE}/*' -DestinationPath 'dist/miladycraft-launcher-${{ matrix.platform }}.zip' -CompressionLevel Optimal -Force"
+            powershell.exe -NoProfile -Command "Compress-Archive -Path '${CLI_STAGE}/*' -DestinationPath 'dist/miladycraft-cli-${{ matrix.platform }}.zip' -CompressionLevel Optimal -Force"
+
+            "${REL_BIN}/miladycraft-launcher.exe" --version
+            "${REL_BIN}/miladycraft-cli.exe" --version
+            "${REL_BIN}/smoothstone-pack.exe" --version
           else
             STAGE="dist/miladycraft-launcher-${{ matrix.platform }}"
             mkdir -p "${STAGE}"
@@ -153,11 +172,7 @@ jobs:
             cp "${REL_BIN}/smoothstone-pack${{ matrix.ext }}" "${STAGE}/"
             cp assets/miladycraft-icon.png "${STAGE}/"
             cp LICENSE LICENSE-SSL LICENSE-VPL README.md "${STAGE}/"
-            if [[ "${{ matrix.platform }}" == windows-* ]]; then
-              7z a "dist/miladycraft-launcher-${{ matrix.platform }}.zip" "./${STAGE}"
-            else
-              tar -C dist -czf "dist/miladycraft-launcher-${{ matrix.platform }}.tar.gz" "miladycraft-launcher-${{ matrix.platform }}"
-            fi
+            tar -C dist -czf "dist/miladycraft-launcher-${{ matrix.platform }}.tar.gz" "miladycraft-launcher-${{ matrix.platform }}"
           fi
 
       - uses: actions/upload-artifact@v4
@@ -211,7 +226,7 @@ jobs:
           fi
 
           VER="${GITHUB_REF_NAME#v}"
-          [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.2"
+          [[ -z "${VER}" || "${GITHUB_REF_TYPE:-}" != "tag" ]] && VER="0.1.3"
           bash ./scripts/package-macos-dmg.sh \
             "extract-arm64/Miladycraft Launcher.app/Contents/MacOS" \
             "extract-x86_64/Miladycraft Launcher.app/Contents/MacOS" \
@@ -270,7 +285,8 @@ jobs:
           body: |
             ## Install Miladycraft Launcher
 
-            - **Windows (`x86_64`):** Download `miladycraft-launcher-windows-x86_64.zip`, extract it, and run `miladycraft-launcher.exe`.
+            - **Windows (`x86_64`):** Download **`miladycraft-launcher-windows-x86_64.zip`**, right-click → **Extract All**, and open **`miladycraft-launcher.exe`**. (Headless CLI tools `miladycraft-cli.exe` and `smoothstone-pack.exe` are packaged separately in `miladycraft-cli-windows-x86_64.zip`.)
+              - *First launch:* Because Windows builds are not yet signed with a paid Authenticode certificate, Windows SmartScreen may show *"Windows protected your PC"* — click **More info** → **Run anyway**. If Windows Defender flags a fresh release with a cloud heuristic (such as `Wacatac` / error `0x800700E1`), verify the ZIP against `SHA256SUMS.txt` below, open **Windows Security → Virus & threat protection → Protection history**, and choose **Actions → Allow on device** (or import `miladycraft.zip` into Prism Launcher / MultiMC / ATLauncher).
             - **macOS (Universal — Apple Silicon & Intel, macOS 12+):** Download **`Miladycraft-Launcher-macOS.dmg`**, open it, and drag **Miladycraft Launcher** into **Applications**.
               - *First launch:* Because this build is not signed with a paid Apple Developer ID, macOS Gatekeeper will prompt once on first open — click **Done**, then open **System Settings → Privacy & Security → Open Anyway** (or right-click → **Open** on macOS 14 and earlier). No Terminal required.
             - **Linux (Universal AppImage — Ubuntu, Debian, Fedora, Arch, Mint, SteamOS, etc.):** Download **`Miladycraft-Launcher-Linux-x86_64.AppImage`** (or **`Miladycraft-Launcher-Linux-arm64.AppImage`** for ARM64), mark it executable (right-click → *Properties* → *Allow executing as program*), and double-click to run.

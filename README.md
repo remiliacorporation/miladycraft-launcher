@@ -6,7 +6,9 @@ A lightweight native launcher (`miladycraft-launcher`), headless CLI (`miladycra
 
 ### Windows (`x86_64`)
 
-Download [`miladycraft-launcher-windows-x86_64.zip`](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest/download/miladycraft-launcher-windows-x86_64.zip), extract it, and run `miladycraft-launcher.exe`.
+Download [`miladycraft-launcher-windows-x86_64.zip`](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest/download/miladycraft-launcher-windows-x86_64.zip), right-click → **Extract All**, and open **`miladycraft-launcher.exe`**. (Power-user CLI tools `miladycraft-cli.exe` and `smoothstone-pack.exe` are shipped separately in `miladycraft-cli-windows-x86_64.zip`.)
+
+Because Windows releases are not yet signed with a paid Authenticode certificate, Windows SmartScreen may prompt on first run — click **More info → Run anyway**. If Windows Defender blocks a freshly published release with a cloud ML heuristic (such as `Trojan:Script/Wacatac` / error `0x800700E1`), verify the ZIP's SHA-256 against `SHA256SUMS.txt` on the release page, open **Windows Security → Virus & threat protection → Protection history**, and select **Actions → Allow on device** (or use `miladycraft.zip` with Prism Launcher / MultiMC / ATLauncher).
 
 ### macOS (Apple Silicon & Intel)
 

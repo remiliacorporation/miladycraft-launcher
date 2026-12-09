@@ -23,5 +23,8 @@ tempfile.workspace = true
 tokio.workspace = true
 toml.workspace = true
 
+[build-dependencies]
+winresource = "0.1"
+
 [lints]
 workspace = true
