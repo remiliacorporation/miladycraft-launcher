@@ -333,6 +333,8 @@ fn resolve_file_policy(project: &PackProject, rel: &str) -> FilePolicy {
         || rel == "config/camerapture.server.json"
         || rel == "config/netspi_extras.json"
         || rel.starts_with("config/netspi_extras/")
+        || rel == "config/tipsmod.json"
+        || rel == "config/fml.toml"
     {
         FilePolicy::Replace
     } else if rel == "options.txt" || rel.starts_with("config/default_files/") {
@@ -352,5 +354,58 @@ fn infer_override_side(rel: &str) -> PackSide {
         PackSide::Client
     } else {
         PackSide::Both
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ss_types::LoaderSpec;
+
+    fn sample_project() -> PackProject {
+        PackProject {
+            schema: 1,
+            id: "miladycraft".to_owned(),
+            name: "Miladycraft".to_owned(),
+            version: "1.0.0".to_owned(),
+            description: None,
+            homepage: None,
+            minecraft: "1.21.1".to_owned(),
+            loader: LoaderSpec::vanilla(),
+            java: None,
+            memory: None,
+            quick_play: None,
+            file_policies: BTreeMap::new(),
+            variants: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn resolve_file_policy_replaces_pack_governed_boot_and_tips_configs() {
+        let project = sample_project();
+        assert_eq!(
+            resolve_file_policy(&project, "config/tipsmod.json"),
+            FilePolicy::Replace
+        );
+        assert_eq!(
+            resolve_file_policy(&project, "config/fml.toml"),
+            FilePolicy::Replace
+        );
+        assert_eq!(
+            resolve_file_policy(&project, "config/netspi_extras.json"),
+            FilePolicy::Replace
+        );
+        assert_eq!(
+            resolve_file_policy(&project, "config/netspi_extras/resourcepacks/netspi.zip"),
+            FilePolicy::Replace
+        );
+        assert_eq!(
+            resolve_file_policy(&project, "options.txt"),
+            FilePolicy::Seed
+        );
+        assert_eq!(
+            resolve_file_policy(&project, "config/some-user-mod.toml"),
+            FilePolicy::Track
+        );
     }
 }
