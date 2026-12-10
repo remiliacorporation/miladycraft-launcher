@@ -117,27 +117,83 @@ pub fn official_minecraft_dir() -> Result<PathBuf> {
     }
 }
 
+/// Windows Shell AppUserModelID URI for the Microsoft Store / Xbox App Official Minecraft Launcher.
+#[cfg(any(target_os = "windows", test))]
+const WINDOWS_STORE_LAUNCHER_URI: &str =
+    r"shell:AppsFolder\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft";
+
+/// Returns true when `exe` sits inside a Microsoft GDK / Xbox Gaming Services packaged directory
+/// (containing `MicrosoftGame.Config` or `gamelaunchhelper.exe`).
+///
+/// Inside `C:\XboxGames\Minecraft Launcher\Content\`, `Minecraft.exe` is Gaming Services-encrypted
+/// (`Access denied` to direct readers) and MUST NOT be spawned directly via `CreateProcess`, which
+/// triggers Windows' "Unsupported 16-Bit Application" dialog; activate the Store package via
+/// `shell:AppsFolder\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft` instead.
+#[cfg(any(target_os = "windows", test))]
+fn is_gdk_packaged_exe(exe: &Path) -> bool {
+    let Some(parent) = exe.parent() else {
+        return false;
+    };
+    let Ok(entries) = fs::read_dir(parent) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.eq_ignore_ascii_case("MicrosoftGame.Config")
+            || name.eq_ignore_ascii_case("gamelaunchhelper.exe")
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Detects an already-installed system Official Minecraft Launcher on Windows, macOS, or Linux.
 pub fn detect_official_launcher() -> Option<OfficialLauncherTarget> {
     #[cfg(target_os = "windows")]
     {
-        let mut candidates = vec![
-            PathBuf::from(r"C:\XboxGames\Minecraft Launcher\Content\Minecraft.exe"),
-            PathBuf::from(r"C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe"),
-            PathBuf::from(r"C:\Program Files\Minecraft Launcher\MinecraftLauncher.exe"),
-        ];
+        let store_target = || OfficialLauncherTarget {
+            description: "Microsoft Store Minecraft Launcher".to_owned(),
+            managed: false,
+            kind: OfficialLauncherKind::WindowsStoreApp(WINDOWS_STORE_LAUNCHER_URI.to_owned()),
+        };
+
+        // 1. Prefer the Microsoft Store / Xbox App package when actively installed.
+        //    Never spawn `C:\XboxGames\Minecraft Launcher\Content\Minecraft.exe` directly:
+        //    it is GDK-encrypted and must be activated through the Windows Shell / GameLaunchHelper.
+        let xbox_content = PathBuf::from(r"C:\XboxGames\Minecraft Launcher\Content");
+        if xbox_content.join("gamelaunchhelper.exe").is_file()
+            || xbox_content.join("appxmanifest.xml").is_file()
+            || xbox_content.join("MicrosoftGame.Config").is_file()
+        {
+            return Some(store_target());
+        }
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             let local_root = PathBuf::from(&local);
-            candidates.insert(
-                1,
-                local_root
-                    .join("Microsoft")
-                    .join("WindowsApps")
-                    .join("Minecraft.exe"),
-            );
+            let windows_apps_alias = local_root
+                .join("Microsoft")
+                .join("WindowsApps")
+                .join("Minecraft.exe");
+            if fs::symlink_metadata(&windows_apps_alias).is_ok() {
+                return Some(store_target());
+            }
+            let store_pkg = local_root
+                .join("Packages")
+                .join("Microsoft.4297127D64EC6_8wekyb3d8bbwe");
+            let has_store_accounts = official_minecraft_dir()
+                .ok()
+                .is_some_and(|mc| mc.join("launcher_accounts_microsoft_store.json").is_file());
+            if store_pkg.join("LocalState").is_dir() || (store_pkg.is_dir() && has_store_accounts) {
+                return Some(store_target());
+            }
         }
-        for path in candidates {
-            if path.is_file() {
+
+        // 2. Classic Win32 standalone Official Minecraft Launcher installs (PE-validated).
+        for path in [
+            PathBuf::from(r"C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe"),
+            PathBuf::from(r"C:\Program Files\Minecraft Launcher\MinecraftLauncher.exe"),
+        ] {
+            if !is_gdk_packaged_exe(&path) && is_valid_pe_executable(&path) {
                 return Some(OfficialLauncherTarget {
                     description: path.display().to_string(),
                     managed: false,
@@ -145,18 +201,14 @@ pub fn detect_official_launcher() -> Option<OfficialLauncherTarget> {
                 });
             }
         }
+
+        // 3. Fallback: Store package directory exists without LocalState yet.
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             let store_pkg = PathBuf::from(local)
                 .join("Packages")
                 .join("Microsoft.4297127D64EC6_8wekyb3d8bbwe");
             if store_pkg.is_dir() {
-                let app_id =
-                    r"shell:AppsFolder\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft".to_owned();
-                return Some(OfficialLauncherTarget {
-                    description: "Microsoft Store Minecraft Launcher".to_owned(),
-                    managed: false,
-                    kind: OfficialLauncherKind::WindowsStoreApp(app_id),
-                });
+                return Some(store_target());
             }
         }
         None
@@ -1079,6 +1131,19 @@ pub fn spawn_official_launcher_target(
 
     match &target.kind {
         OfficialLauncherKind::Executable(exe) => {
+            #[cfg(target_os = "windows")]
+            {
+                if is_gdk_packaged_exe(exe) {
+                    return spawn_windows_store_app(WINDOWS_STORE_LAUNCHER_URI)
+                        .map(|()| "Microsoft Store Minecraft Launcher".to_owned());
+                }
+                if !is_valid_pe_executable(exe) {
+                    bail!(
+                        "Official Minecraft Launcher at {} is not a directly launchable Windows executable; install or launch the Microsoft Store Minecraft Launcher instead",
+                        exe.display()
+                    );
+                }
+            }
             let mut cmd = Command::new(exe);
             if let Some(parent) = exe.parent() {
                 cmd.current_dir(parent);
@@ -1094,18 +1159,7 @@ pub fn spawn_official_launcher_target(
                 .with_context(|| format!("failed to launch {}", exe.display()))?;
         }
         OfficialLauncherKind::WindowsStoreApp(app_uri) => {
-            let mut cmd = Command::new("explorer.exe");
-            cmd.arg(app_uri)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                cmd.creation_flags(0x0800_0000);
-            }
-            cmd.spawn()
-                .context("failed to open Microsoft Store Minecraft Launcher")?;
+            spawn_windows_store_app(app_uri)?;
         }
         OfficialLauncherKind::MacOsApp(app_bundle) => {
             // Mojang's Minecraft.app uses `~/Library/Application Support/minecraft` by default;
@@ -1129,6 +1183,22 @@ pub fn spawn_official_launcher_target(
     }
 
     Ok(target.description.clone())
+}
+
+fn spawn_windows_store_app(app_uri: &str) -> Result<()> {
+    let mut cmd = Command::new("explorer.exe");
+    cmd.arg(app_uri)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd.spawn()
+        .context("failed to open Microsoft Store Minecraft Launcher")?;
+    Ok(())
 }
 
 /// Reveals the resolved Official Minecraft Launcher in Finder / Explorer / file manager
@@ -1854,5 +1924,35 @@ mod tests {
             "minecraftlauncher.exe"
         )));
         assert!(!is_official_windows_launcher_image(OsStr::new("javaw.exe")));
+    }
+
+    #[test]
+    fn gdk_packaged_launcher_dir_is_detected_and_pe_validator_rejects_stubs() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // XboxGames / GDK packaged directory containing MicrosoftGame.Config & gamelaunchhelper.exe.
+        let gdk_dir = dir.path().join("XboxGames").join("Content");
+        fs::create_dir_all(&gdk_dir).unwrap();
+        let gdk_exe = gdk_dir.join("Minecraft.exe");
+        fs::write(&gdk_exe, b"encrypted-stub").unwrap();
+        fs::write(gdk_dir.join("MicrosoftGame.Config"), b"<Game/>").unwrap();
+        assert!(is_gdk_packaged_exe(&gdk_exe));
+        assert!(!is_valid_pe_executable(&gdk_exe));
+
+        // Standalone Win32 executable (valid >= 64 KiB MZ header, no GDK sidecars).
+        let standalone_dir = dir.path().join("Standalone");
+        fs::create_dir_all(&standalone_dir).unwrap();
+        let standalone_exe = standalone_dir.join("MinecraftLauncher.exe");
+        let mut pe_bytes = vec![0u8; 70 * 1024];
+        pe_bytes[0] = b'M';
+        pe_bytes[1] = b'Z';
+        fs::write(&standalone_exe, &pe_bytes).unwrap();
+        assert!(!is_gdk_packaged_exe(&standalone_exe));
+        assert!(is_valid_pe_executable(&standalone_exe));
+
+        // 0-byte WindowsApps App Execution Alias stub must fail PE validation.
+        let alias_exe = standalone_dir.join("Alias.exe");
+        fs::write(&alias_exe, b"").unwrap();
+        assert!(!is_valid_pe_executable(&alias_exe));
     }
 }
