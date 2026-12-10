@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Builds a distro-universal Linux AppImage (`x86_64` or `aarch64`) using pinned,
-# SHA-256-verified `appimagetool` (1.9.1) and `type2-runtime` (20251108).
+# SHA-256-verified `appimagetool` (1.9.1) and `uruntime` (v0.8.5, squashfs-lite).
+#
+# Using `uruntime` gives automatic no-FUSE extraction fallback and unprivileged
+# user/mount namespace mounting (working even when `libfuse2`, setuid
+# `fusermount`, or `/dev/fuse` are absent).
 #
 # Usage:
 #   ./scripts/package-linux-appimage.sh <bin-dir> <x86_64|aarch64> <out-appimage>
@@ -19,16 +23,17 @@ OUT_APPIMAGE="$3"
 
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
 APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+URUNTIME_VERSION="v0.8.5"
 
 case "${ARCH}" in
   x86_64)
-    RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
-    RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+    RUNTIME_URL="https://github.com/VHSgunzo/uruntime/releases/download/${URUNTIME_VERSION}/uruntime-appimage-squashfs-lite-x86_64"
+    RUNTIME_SHA256="95fcae18298788ee08e8fc29c4e33ac85dcd2b01fb631dda33d60b8ab8e5b4a5"
     EXPECTED_ELF="x86-64"
     ;;
   aarch64)
-    RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64"
-    RUNTIME_SHA256="00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"
+    RUNTIME_URL="https://github.com/VHSgunzo/uruntime/releases/download/${URUNTIME_VERSION}/uruntime-appimage-squashfs-lite-aarch64"
+    RUNTIME_SHA256="48dbb5d7ff4bdfdbfbfaf675e6ab21fa6646df693915c066a7443576967045e1"
     EXPECTED_ELF="ARM aarch64"
     ;;
   *)
@@ -60,9 +65,9 @@ if [[ ! -x "${APPIMAGETOOL}" ]]; then
   chmod 0755 "${APPIMAGETOOL}"
 fi
 
-RUNTIME_FILE="${APPIMAGE_RUNTIME_FILE:-${TMP_DIR}/runtime-${ARCH}}"
+RUNTIME_FILE="${APPIMAGE_RUNTIME_FILE:-${TMP_DIR}/uruntime-${ARCH}}"
 if [[ ! -f "${RUNTIME_FILE}" ]]; then
-  echo "==> Fetching pinned type2-runtime 20251108 (${ARCH})"
+  echo "==> Fetching pinned uruntime ${URUNTIME_VERSION} (${ARCH})"
   fetch_verified "${RUNTIME_URL}" "${RUNTIME_SHA256}" "${RUNTIME_FILE}"
 fi
 
@@ -98,8 +103,9 @@ done
 cat > "${APPDIR}/AppRun" <<'EOF'
 #!/bin/sh
 set -eu
-HERE="$(dirname "$(readlink -f "$0")")"
-INVOKED="$(basename "${ARGV0:-$0}")"
+HERE="${APPDIR:-$(CDPATH= cd -- "${0%/*}" && pwd)}"
+INVOKED="${ARGV0:-$0}"
+INVOKED="${INVOKED##*/}"
 case "${INVOKED}" in
   miladycraft-cli|smoothstone-pack)
     exec "${HERE}/usr/bin/${INVOKED}" "$@"
@@ -130,7 +136,9 @@ if [[ "${elf_info}" != *"${EXPECTED_ELF}"* ]]; then
 fi
 
 if [[ "$(uname -m)" == "${ARCH}" ]]; then
-  echo "==> Smoke-testing ${OUT_APPIMAGE} --version"
+  echo "==> Smoke-testing ${OUT_APPIMAGE} --version (direct FUSE / automatic fallback)"
+  "${OUT_APPIMAGE}" --version
+  echo "==> Smoke-testing ${OUT_APPIMAGE} --version (extract-and-run)"
   APPIMAGE_EXTRACT_AND_RUN=1 "${OUT_APPIMAGE}" --version
 fi
 

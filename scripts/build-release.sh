@@ -182,28 +182,36 @@ for platform in ${TARGETS_STR}; do
     linux-x86_64)
       triple="x86_64-unknown-linux-gnu.2.28"
       art_dir="x86_64-unknown-linux-gnu"
+      pack_triple="x86_64-unknown-linux-musl"
       tc="$(select_toolchain "${art_dir}")"
-      echo "==> Building ${platform} (${triple}) [smoothstone-pack + miladycraft-launcher + miladycraft-cli]"
+      pack_tc="$(select_toolchain "${pack_triple}")"
+      echo "==> Building ${platform} (${triple} + static ${pack_triple}) [miladycraft-launcher + miladycraft-cli + smoothstone-pack]"
       run_cargo "${tc}" "1" "-C target-cpu=x86-64-v2" \
-        -p smoothstone-pack -p miladycraft-launcher --target "${triple}"
-      audit_linux_elf_deps "${TARGET_DIR}/${art_dir}/release/smoothstone-pack"
+        -p miladycraft-launcher --target "${triple}"
+      run_cargo "${pack_tc}" "1" "-C target-feature=+crt-static" \
+        -p smoothstone-pack --target "${pack_triple}"
+      audit_linux_elf_deps "${TARGET_DIR}/${pack_triple}/release/smoothstone-pack"
       audit_linux_elf_deps "${TARGET_DIR}/${art_dir}/release/miladycraft-launcher"
       audit_linux_elf_deps "${TARGET_DIR}/${art_dir}/release/miladycraft-cli"
-      stage_binary "${platform}" "${TARGET_DIR}/${art_dir}/release/smoothstone-pack" "smoothstone-pack"
+      stage_binary "${platform}" "${TARGET_DIR}/${pack_triple}/release/smoothstone-pack" "smoothstone-pack"
       stage_binary "${platform}" "${TARGET_DIR}/${art_dir}/release/miladycraft-launcher" "miladycraft-launcher"
       stage_binary "${platform}" "${TARGET_DIR}/${art_dir}/release/miladycraft-cli" "miladycraft-cli"
       ;;
     linux-arm64)
       triple="aarch64-unknown-linux-gnu.2.28"
       art_dir="aarch64-unknown-linux-gnu"
+      pack_triple="aarch64-unknown-linux-musl"
       tc="$(select_toolchain "${art_dir}")"
-      echo "==> Building ${platform} (${triple}) [smoothstone-pack + miladycraft-launcher + miladycraft-cli]"
+      pack_tc="$(select_toolchain "${pack_triple}")"
+      echo "==> Building ${platform} (${triple} + static ${pack_triple}) [miladycraft-launcher + miladycraft-cli + smoothstone-pack]"
       run_cargo "${tc}" "1" "" \
-        -p smoothstone-pack -p miladycraft-launcher --target "${triple}"
-      audit_linux_elf_deps "${TARGET_DIR}/${art_dir}/release/smoothstone-pack"
+        -p miladycraft-launcher --target "${triple}"
+      run_cargo "${pack_tc}" "1" "-C target-feature=+crt-static" \
+        -p smoothstone-pack --target "${pack_triple}"
+      audit_linux_elf_deps "${TARGET_DIR}/${pack_triple}/release/smoothstone-pack"
       audit_linux_elf_deps "${TARGET_DIR}/${art_dir}/release/miladycraft-launcher"
       audit_linux_elf_deps "${TARGET_DIR}/${art_dir}/release/miladycraft-cli"
-      stage_binary "${platform}" "${TARGET_DIR}/${art_dir}/release/smoothstone-pack" "smoothstone-pack"
+      stage_binary "${platform}" "${TARGET_DIR}/${pack_triple}/release/smoothstone-pack" "smoothstone-pack"
       stage_binary "${platform}" "${TARGET_DIR}/${art_dir}/release/miladycraft-launcher" "miladycraft-launcher"
       stage_binary "${platform}" "${TARGET_DIR}/${art_dir}/release/miladycraft-cli" "miladycraft-cli"
       ;;

@@ -24,8 +24,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -60,7 +62,7 @@ public final class Main {
                 System.exit(exitCode);
             }
         } catch (Exception e) {
-            System.err.println("[smoothstone-bootstrap] ERROR: " + e.getMessage());
+            System.err.println("[smoothstone-bootstrap] ERROR: " + formatException(e));
             System.exit(1);
         }
     }
@@ -154,11 +156,170 @@ public final class Main {
             cmd.add("--repair");
         }
 
+        Process proc = startBinaryProcess(cmd, gameDir, binaryPath, target);
+        return proc.waitFor();
+    }
+
+    private static Process startBinaryProcess(
+            List<String> cmd, Path gameDir, Path binaryPath, PlatformTarget target)
+            throws IOException {
+        try {
+            return buildProcess(cmd, gameDir, target).start();
+        } catch (IOException firstErr) {
+            if (target.windows()) {
+                throw firstErr;
+            }
+            // Retry from an executable runtime directory when the instance folder resides on a
+            // `noexec` mount (e.g., NTFS/exFAT/FAT32 external drives or hardened /home).
+            IOException lastErr = firstErr;
+            String expectedSha = sha256File(binaryPath);
+            for (Path fallbackDir : unixFallbackBinDirs(binaryPath.getParent())) {
+                try {
+                    Path fallbackBin = stageExecutableCopy(binaryPath, fallbackDir, expectedSha);
+                    List<String> fallbackCmd = new ArrayList<>(cmd);
+                    fallbackCmd.set(0, fallbackBin.toString());
+                    Process proc = buildProcess(fallbackCmd, gameDir, target).start();
+                    System.err.println("[smoothstone-bootstrap] Notice: instance path is not executable ("
+                            + formatException(firstErr) + "); running verified binary from " + fallbackBin);
+                    return proc;
+                } catch (IOException fallbackErr) {
+                    lastErr = fallbackErr;
+                }
+            }
+            String hint = buildUnixExecHint(firstErr, target);
+            throw new IOException("Failed to execute " + binaryPath + ": " + formatException(firstErr)
+                    + (hint.isEmpty() ? "" : " (" + hint + ")"), lastErr);
+        }
+    }
+
+    private static ProcessBuilder buildProcess(List<String> cmd, Path gameDir, PlatformTarget target) {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(gameDir.toFile());
         pb.inheritIO();
-        Process proc = pb.start();
-        return proc.waitFor();
+        if (target.platformId().startsWith("linux-")) {
+            sanitizeLinuxEnv(pb.environment());
+        }
+        return pb;
+    }
+
+    static void sanitizeLinuxEnv(Map<String, String> env) {
+        String restoredLd = env.get("SYSTEM_LD_LIBRARY_PATH");
+        if (restoredLd == null || restoredLd.isBlank()) {
+            restoredLd = env.get("ORIG_LD_LIBRARY_PATH");
+        }
+        for (String key : new String[] {
+            "APPIMAGE",
+            "APPDIR",
+            "ARGV0",
+            "OWD",
+            "LD_LIBRARY_PATH",
+            "LD_PRELOAD",
+            "QT_PLUGIN_PATH",
+            "QT_QPA_PLATFORM_PLUGIN_PATH",
+            "GTK_PATH",
+            "GIO_EXTRA_MODULES"
+        }) {
+            env.remove(key);
+        }
+        if (restoredLd != null && !restoredLd.isBlank()) {
+            env.put("LD_LIBRARY_PATH", restoredLd.trim());
+        }
+    }
+
+    static List<Path> unixFallbackBinDirs(Path primaryDir) {
+        Set<Path> dirs = new LinkedHashSet<>();
+        String xdgRuntime = System.getenv("XDG_RUNTIME_DIR");
+        if (xdgRuntime != null && !xdgRuntime.isBlank()) {
+            dirs.add(Path.of(xdgRuntime).toAbsolutePath().normalize().resolve("smoothstone-bin"));
+        }
+        String rawUser = System.getProperty("user.name", "user");
+        String safeUser = rawUser.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (safeUser.isBlank()) {
+            safeUser = "user";
+        }
+        dirs.add(Path.of("/tmp").resolve("smoothstone-bin-" + safeUser));
+        String tmpProp = System.getProperty("java.io.tmpdir", "");
+        if (!tmpProp.isBlank()) {
+            dirs.add(Path.of(tmpProp).toAbsolutePath().normalize().resolve("smoothstone-bin-" + safeUser));
+        }
+        if (primaryDir != null) {
+            Path normPrimary = primaryDir.toAbsolutePath().normalize();
+            dirs.remove(normPrimary);
+        }
+        return new ArrayList<>(dirs);
+    }
+
+    private static Path stageExecutableCopy(Path sourceBin, Path fallbackDir, String expectedSha)
+            throws IOException {
+        Files.createDirectories(fallbackDir);
+        restrictDirectoryOwnerOnly(fallbackDir);
+        Path dest = fallbackDir.resolve(sourceBin.getFileName());
+        if (Files.isRegularFile(dest) && sha256File(dest).equalsIgnoreCase(expectedSha)) {
+            makeExecutable(dest);
+            return dest;
+        }
+        Path staging = fallbackDir.resolve(sourceBin.getFileName() + ".tmp." + ProcessHandle.current().pid());
+        try {
+            Files.copy(sourceBin, staging, StandardCopyOption.REPLACE_EXISTING);
+            if (!sha256File(staging).equalsIgnoreCase(expectedSha)) {
+                throw new IOException("SHA-256 verification failed while staging executable copy in " + fallbackDir);
+            }
+            makeExecutable(staging);
+            try {
+                Files.move(staging, dest, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(staging, dest, StandardCopyOption.REPLACE_EXISTING);
+            }
+            makeExecutable(dest);
+            return dest;
+        } finally {
+            Files.deleteIfExists(staging);
+        }
+    }
+
+    private static void restrictDirectoryOwnerOnly(Path dir) {
+        try {
+            Set<PosixFilePermission> perms = EnumSet.of(
+                    PosixFilePermission.OWNER_READ,
+                    PosixFilePermission.OWNER_WRITE,
+                    PosixFilePermission.OWNER_EXECUTE);
+            Files.setPosixFilePermissions(dir, perms);
+        } catch (UnsupportedOperationException | IOException ignored) {
+            // Non-POSIX filesystem or directory owned by another user.
+        }
+    }
+
+    private static String buildUnixExecHint(IOException err, PlatformTarget target) {
+        String msg = formatException(err).toLowerCase(Locale.ROOT);
+        if (msg.contains("error=13") || msg.contains("permission denied")) {
+            return "filesystem may be mounted noexec or missing execute permission";
+        }
+        if (target.platformId().startsWith("linux-")
+                && (msg.contains("error=2") || msg.contains("no such file"))) {
+            return "missing ELF interpreter/dynamic loader or incompatible architecture; update to the latest smoothstone-pack release";
+        }
+        return "";
+    }
+
+    static String formatException(Throwable e) {
+        if (e == null) {
+            return "unknown error";
+        }
+        String msg = e.getMessage();
+        String base = (msg == null || msg.isBlank())
+                ? e.getClass().getSimpleName()
+                : msg;
+        Throwable cause = e.getCause();
+        if (cause != null && cause != e) {
+            String causeMsg = cause.getMessage();
+            String causeText = (causeMsg == null || causeMsg.isBlank())
+                    ? cause.getClass().getSimpleName()
+                    : cause.getClass().getSimpleName() + ": " + causeMsg;
+            if (!base.contains(causeText)) {
+                return base + " (caused by " + causeText + ")";
+            }
+        }
+        return base;
     }
 
     static void validateRemoteBaseUrl(String rawUrl) {
@@ -183,7 +344,7 @@ public final class Main {
         String os = osNameRaw.toLowerCase(Locale.ROOT);
         String arch = osArchRaw.toLowerCase(Locale.ROOT);
         boolean isArm64 = arch.contains("aarch64") || arch.contains("arm64");
-        boolean isX64 = arch.contains("amd64") || arch.contains("x86_64") || arch.contains("x64");
+        boolean isX64 = arch.contains("amd64") || arch.contains("x86_64") || arch.contains("x86-64") || arch.contains("x64");
 
         // Check macOS/Darwin BEFORE Windows because "darwin" contains "win"!
         if (os.contains("mac") || os.contains("darwin")) {
@@ -285,26 +446,26 @@ public final class Main {
             expected = findChecksum(sums, target);
         } catch (IOException | RuntimeException e) {
             if (Files.isRegularFile(dest)) {
-                System.err.println("[smoothstone-bootstrap] Update check skipped (" + e.getMessage()
+                System.err.println("[smoothstone-bootstrap] Update check skipped (" + formatException(e)
                         + "); reusing cached " + dest.getFileName());
-                return dest;
+                return ensureExecutable(dest, target);
             }
             throw new IOException("Unable to fetch verified smoothstone-pack checksums from "
-                    + base + "/SHA256SUMS.txt: " + e.getMessage(), e);
+                    + base + "/SHA256SUMS.txt: " + formatException(e), e);
         }
 
         if (expected == null) {
             if (Files.isRegularFile(dest)) {
                 System.err.println("[smoothstone-bootstrap] Checksum for " + target.platformId()
                         + " absent in SHA256SUMS.txt; reusing cached binary.");
-                return dest;
+                return ensureExecutable(dest, target);
             }
             throw new IOException("Release SHA256SUMS.txt did not list an entry for "
                     + target.flatAssetName() + " or " + target.nestedAssetPath());
         }
 
         if (Files.isRegularFile(dest) && sha256File(dest).equalsIgnoreCase(expected.sha256())) {
-            return dest;
+            return ensureExecutable(dest, target);
         }
 
         System.err.println("[smoothstone-bootstrap] Downloading " + expected.remotePath() + "...");
@@ -316,20 +477,18 @@ public final class Main {
                 throw new IOException("SHA-256 verification failed for " + expected.remotePath()
                         + ": expected " + expected.sha256() + ", got " + observed);
             }
-            if (!target.windows()) {
-                makeExecutable(staging);
-            }
+            ensureExecutable(staging, target);
             try {
                 Files.move(staging, dest, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException ignored) {
                 Files.move(staging, dest, StandardCopyOption.REPLACE_EXISTING);
             }
-            return dest;
+            return ensureExecutable(dest, target);
         } catch (IOException e) {
             if (Files.isRegularFile(dest)) {
-                System.err.println("[smoothstone-bootstrap] Binary update failed (" + e.getMessage()
+                System.err.println("[smoothstone-bootstrap] Binary update failed (" + formatException(e)
                         + "); reusing cached " + dest.getFileName());
-                return dest;
+                return ensureExecutable(dest, target);
             }
             throw e;
         } finally {
@@ -434,6 +593,13 @@ public final class Main {
         }
     }
 
+    private static Path ensureExecutable(Path path, PlatformTarget target) {
+        if (!target.windows()) {
+            makeExecutable(path);
+        }
+        return path;
+    }
+
     private static void makeExecutable(Path path) {
         try {
             Set<PosixFilePermission> perms = EnumSet.of(
@@ -446,7 +612,8 @@ public final class Main {
                     PosixFilePermission.OTHERS_EXECUTE);
             Files.setPosixFilePermissions(path, perms);
         } catch (UnsupportedOperationException | IOException ignored) {
-            // Non-POSIX filesystem.
+            // Non-POSIX filesystem or restricted ACL; fall back to java.io.File helper.
+            path.toFile().setExecutable(true, false);
         }
     }
 

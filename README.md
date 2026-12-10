@@ -18,9 +18,11 @@ Because releases are not signed with a paid Apple Developer ID, macOS Gatekeeper
 
 ### Linux (`x86_64` & `arm64`)
 
-Download the distro-universal AppImage ([`Miladycraft-Launcher-Linux-x86_64.AppImage`](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest/download/Miladycraft-Launcher-Linux-x86_64.AppImage) for standard PCs & Steam Deck, or [`Miladycraft-Launcher-Linux-arm64.AppImage`](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest/download/Miladycraft-Launcher-Linux-arm64.AppImage) for ARM64), allow executing it as a program in your file manager (or `chmod +x`), and launch it directly — works across Ubuntu, Debian, Fedora, Arch, Mint, SteamOS, and other glibc 2.28+ distros with zero Qt/GTK/OpenSSL dependencies.
+Download the distro-universal AppImage ([`Miladycraft-Launcher-Linux-x86_64.AppImage`](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest/download/Miladycraft-Launcher-Linux-x86_64.AppImage) for standard PCs & Steam Deck, or [`Miladycraft-Launcher-Linux-arm64.AppImage`](https://github.com/remiliacorporation/miladycraft-launcher/releases/latest/download/Miladycraft-Launcher-Linux-arm64.AppImage) for ARM64), allow executing it as a program in your file manager (or `chmod +x`), and launch it directly — works across Ubuntu, Debian, Fedora, Arch, Mint, SteamOS, and other glibc 2.28+ distros with zero Qt/GTK/OpenSSL dependencies and automatic no-FUSE fallback (`uruntime`).
 
-If you prefer a desktop-menu install into `~/.local/bin` (also works on macOS for a CLI install with no Gatekeeper prompt):
+> **Note for legacy `AppImageLauncher 2.x` users:** Legacy AppImageLauncher 2.x intercepts AppImages via `binfmt_misc` and breaks modern static AppImage runtimes with `squashfuse` / `Can't open squashfs image: Bad address` / `Cannot mount AppImage`. Use the zero-FUSE installer below (or extract `miladycraft-launcher-linux-x86_64.tar.gz`), or upgrade/uninstall AppImageLauncher 2.x (v3.0+ fixes this upstream).
+
+For a native desktop-menu install into `~/.local/bin` with zero FUSE / AppImage requirements (also works on macOS for a CLI install with no Gatekeeper prompt):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/remiliacorporation/miladycraft-launcher/master/scripts/install.sh | sh
