@@ -322,7 +322,18 @@ fn resolve_file_policy(project: &PackProject, rel: &str) -> FilePolicy {
             return *policy;
         }
     }
-    if rel.starts_with("kubejs/") || rel.starts_with("moonlight-global-datapacks/") {
+    if rel.starts_with("kubejs/")
+        || rel.starts_with("moonlight-global-datapacks/")
+        || rel.starts_with("config/system_milady/")
+        || rel == "config/system_milady-startup.toml"
+        || rel == "config/system_milady_crowd-startup.toml"
+        || rel == "config/milady_replay-common.toml"
+        || rel == "config/simplebackups-common.toml"
+        || rel == "config/ftbchunks-world.snbt"
+        || rel == "config/camerapture.server.json"
+        || rel == "config/netspi_extras.json"
+        || rel.starts_with("config/netspi_extras/")
+    {
         FilePolicy::Replace
     } else if rel == "options.txt" || rel.starts_with("config/default_files/") {
         FilePolicy::Seed
